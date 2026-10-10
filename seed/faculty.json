@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Faculty 01",
+    "email": "faculty01@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 02",
+    "email": "faculty02@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 03",
+    "email": "faculty03@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 04",
+    "email": "faculty04@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 05",
+    "email": "faculty05@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 06",
+    "email": "faculty06@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 07",
+    "email": "faculty07@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 08",
+    "email": "faculty08@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 09",
+    "email": "faculty09@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 10",
+    "email": "faculty10@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 11",
+    "email": "faculty11@cttgs.local",
+    "maxLecturesPerDay": 4
+  },
+  {
+    "name": "Faculty 12",
+    "email": "faculty12@cttgs.local",
+    "maxLecturesPerDay": 4
+  }
+]

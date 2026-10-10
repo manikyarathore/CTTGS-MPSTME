@@ -1,0 +1,68 @@
+[
+  {
+    "name": "LR-01",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-02",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-03",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-04",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-05",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-06",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-07",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LR-08",
+    "type": "lecture",
+    "capacity": 70,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LAB-01",
+    "type": "lab",
+    "capacity": 35,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LAB-02",
+    "type": "lab",
+    "capacity": 35,
+    "canHost2HrBlock": true
+  },
+  {
+    "name": "LAB-03",
+    "type": "lab",
+    "capacity": 35,
+    "canHost2HrBlock": true
+  }
+]
