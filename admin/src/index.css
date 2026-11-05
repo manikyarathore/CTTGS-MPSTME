@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/* Self-hosted fonts (SIL Open Font License) */
+@font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("./fonts/InterTight-var.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("./fonts/JetBrainsMono-400.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 600; font-display: swap; src: url("./fonts/JetBrainsMono-600.woff2") format("woff2"); }
+
+/* ---------- tokens: light studio (cool grey paper, near-black ink, one strong accent, dots) ---------- */
+:root, :root[data-acc="orange"] { --acc: #ff4d1a; --acc-2: #ff7a52; }
+:root[data-acc="blue"] { --acc: #2b59ff; --acc-2: #5b7fff; }
+:root {
+  --paper: #f2f3f7;
+  --sheet: #ffffff;
+  --sheet-2: #f7f8fb;
+  --grid: #e4e6ed;
+  --grid-strong: #d2d6e0;
+  --ink: #0d0e12;
+  --ink-2: #4b4f5c;
+  --ink-3: #8a8f9d;
+  --signal: var(--acc);
+  --signal-ink: #fff;
+  --ok: #109a55;
+  --warn: #d98200;
+  --bad: #e5322d;
+  /* session kinds */
+  --lec: #2b59ff;
+  --lab: #109a55;
+  --tut: #e58a00;
+  --ele: #8a4dff;
+  --lec-bg: color-mix(in srgb, var(--lec) 10%, #fff);
+  --lab-bg: color-mix(in srgb, var(--lab) 10%, #fff);
+  --tut-bg: color-mix(in srgb, var(--tut) 12%, #fff);
+  --ele-bg: color-mix(in srgb, var(--ele) 10%, #fff);
+  color-scheme: light;
+  --nav: rgba(255,255,255,.78);
+  --navy: #0f1d3a;
+}
+:root[data-theme="dark"] {
+  --paper: #0b0c10;
+  --sheet: #14161c;
+  --sheet-2: #1a1d25;
+  --grid: #242731;
+  --grid-strong: #323644;
+  --ink: #f2f3f7;
+  --ink-2: #aab0bd;
+  --ink-3: #737987;
+  --signal-ink: #fff;
+  --ok: #34c77b;
+  --warn: #f2a43a;
+  --bad: #ff5a55;
+  --lec: #6b8cff; --lab: #34c77b; --tut: #f2a43a; --ele: #a77bff;
+  --lec-bg: color-mix(in srgb, var(--lec) 16%, var(--sheet));
+  --lab-bg: color-mix(in srgb, var(--lab) 14%, var(--sheet));
+  --tut-bg: color-mix(in srgb, var(--tut) 15%, var(--sheet));
+  --ele-bg: color-mix(in srgb, var(--ele) 16%, var(--sheet));
+  --nav: rgba(20,22,28,.78);
+  --navy: #0e1a33;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Inter Tight", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-display: "Inter Tight", system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-sheet-2: var(--sheet-2);
+  --color-grid: var(--grid);
+  --color-grid-strong: var(--grid-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-signal: var(--signal);
+  --color-signal-2: var(--acc-2);
+  --color-signal-ink: var(--signal-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-lec: var(--lec); --color-lec-bg: var(--lec-bg);
+  --color-lab: var(--lab); --color-lab-bg: var(--lab-bg);
+  --color-tut: var(--tut); --color-tut-bg: var(--tut-bg);
+  --color-ele: var(--ele); --color-ele-bg: var(--ele-bg);
+}
+
+html, body, #root { height: 100%; }
+/* bigger on big screens (everything scales together: text, cards, the timetable) */
+@media (min-width: 1440px) { html { zoom: 1.12; } }
+@media (min-width: 1700px) { html { zoom: 1.25; } }
+html, body { background: var(--paper); }
+body {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+.mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+
+/* big tight grotesk headlines, solid ink */
+.display { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.035em; color: var(--ink); }
+.display em { font-style: normal; color: var(--acc); }
+.wide { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.01em; }
+.acc-title { font-family: var(--font-display); font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+.acc-title::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 99px; background: var(--acc);
+  margin-right: 9px; vertical-align: 2px; }
+.acc-title:has(> span)::before { display: none; }   /* titles that bring their own status dot */
+/* small numbered label: "01 / 04" */
+.label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+
+/* primary control: black pill, accent on hover */
+.shine { background: var(--ink); color: var(--paper); border-radius: 999px; transition: background .25s, color .25s, transform .25s; }
+.shine:hover { background: var(--acc); color: #fff; }
+.shine:active { transform: scale(.98); }
+
+/* cards: white on grey, soft lift */
+.lit { box-shadow: 0 1px 0 rgba(13,14,18,.03), 0 12px 32px -22px rgba(13,14,18,.25); border-radius: 18px !important; }
+:root[data-theme="dark"] .lit { box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 16px 40px -24px rgba(0,0,0,.8); }
+
+/* big outlined marquee line */
+@keyframes marquee { to { transform: translateX(-50%); } }
+.marquee { display: flex; width: max-content; animation: marquee 38s linear infinite; }
+.marquee:hover { animation-play-state: paused; }
+
+/* dot paper under the timetable */
+.graph {
+  background-color: var(--sheet);
+  background-image: radial-gradient(var(--grid-strong) 1px, transparent 1.2px);
+  background-size: 20px 20px;
+}
+.graph-fine {
+  background-image: radial-gradient(color-mix(in srgb, var(--grid-strong) 80%, transparent) 1px, transparent 1.2px);
+  background-size: 14px 14px;
+}
+
+/* words light up as they scroll into view (see <Highlight>) */
+.hl-word { color: color-mix(in srgb, var(--ink) 18%, transparent); transition: color .35s; }
+.hl-word.on { color: var(--ink); }
+.hl-word.on.acc { color: var(--acc); }
+
+/* page enter */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.page-in { animation: rise .55s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes blink { 50% { opacity: .25; } }
+.blink { animation: blink 1.2s steps(2) infinite; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+::selection { background: color-mix(in srgb, var(--acc) 35%, transparent); }
+input, select, textarea, button { font: inherit; }
+dialog::backdrop { background: rgba(13, 14, 18, .35); backdrop-filter: blur(3px); }

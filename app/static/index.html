@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timetable Generator</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1b2335;--mute:#667085;--line:#e3e6ee;--pri:#1f3864;--pri2:#2f5597;
+--ok:#1e7a46;--bad:#b42318;--th:#ddebf7;--lab:#e2efda;--tut:#fff2cc;--el:#eadcf4;--blk:#e5e5e5}
+@media (prefers-color-scheme:dark){:root{--bg:#10141c;--card:#171c26;--ink:#e6e9f0;--mute:#98a2b3;--line:#2a3140;
+--pri:#8fb3ff;--pri2:#6d93e8;--th:#1f3550;--lab:#1f3a2a;--tut:#40381c;--el:#33264a;--blk:#2a2f38}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 20px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 10px}main{max-width:1280px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.step{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--pri);color:var(--card);align-items:center;justify-content:center;font-size:12px;margin-right:6px}
+button,.btn{background:var(--pri);color:#fff;border:0;border-radius:7px;padding:8px 14px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+@media (prefers-color-scheme:dark){button,.btn{color:#0b1020}}
+button.sec,.btn.sec{background:transparent;color:var(--pri);border:1px solid var(--pri)}button:disabled{opacity:.5;cursor:default}
+input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.mute{color:var(--mute)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:26px;text-align:center;cursor:pointer}#drop.over{border-color:var(--pri)}
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.kind{border:1px solid var(--line);border-radius:8px;padding:10px}.kind b{display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:10px}.stat .v{font-size:20px;font-weight:600}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
+th{background:var(--pri);color:#fff;font-weight:600}@media (prefers-color-scheme:dark){th{color:#0b1020}}
+.scroll{overflow:auto;max-height:360px}
+#tt{overflow-x:auto}#tt table{min-width:900px;table-layout:fixed}#tt td{font-size:12px;height:46px}
+#tt td.time{width:92px;font-weight:600;white-space:nowrap}
+.it{border-radius:5px;padding:3px 5px;margin:2px 0;cursor:pointer;white-space:pre-wrap}
+.it.TH{background:var(--th)}.it.LAB{background:var(--lab)}.it.TUT{background:var(--tut)}.it.EL{background:var(--el)}
+.it.cont{opacity:.55}.it .lk{float:right}td.blk{background:var(--blk)}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);max-width:520px;width:92vw}
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;font-size:12px;border:1px solid var(--line)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Timetable Generator <span class="mute" id="ver"></span></h1>
+  <div class="row" id="authbox"></div>
+</header>
+<main>
+<section class="card hide" id="loginCard">
+  <h2>Sign in</h2>
+  <div class="row"><input id="lu" placeholder="username" value="admin"><input id="lp" type="password" placeholder="password">
+  <button onclick="doLogin()">Sign in</button><span id="lerr" class="bad"></span></div>
+</section>
+
+<div id="app" class="hide">
+<section class="card">
+  <h2><span class="step">1</span>Upload the files</h2>
+  <div id="drop">Drop the <b>classroom</b>, <b>lab</b> and <b>load allocation</b> workbooks here, or click to choose (.xlsx). The type of each file is detected automatically.
+    <input type="file" id="fi" multiple accept=".xlsx,.xlsm" class="hide"></div>
+  <div class="kinds" id="kinds"></div>
+  <div id="uperr" class="bad"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step">2</span>Check the data</h2>
+  <div class="row"><button class="sec" onclick="checkData()">Check data</button><span id="chk" class="mute"></span></div>
+  <div id="val"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step">3</span>Generate</h2>
+  <div class="row">
+    <label>Term <select id="term"><option>ODD</option><option>EVEN</option></select></label>
+    <label>Saturday <select id="sat"><option value="avoid">only if needed</option><option value="off">never</option></select></label>
+    <label>Students / division <input id="dsize" type="number" min="10" style="width:80px"></label>
+    <label>Lunch <select id="lunch"><option value="">not fixed</option><option value="12,13">12–2 (one free hour)</option><option value="13">1–2 pm</option><option value="12">12–1 pm</option></select></label>
+    <label>Faculty max hrs/day <input id="fcap" type="number" min="0" style="width:70px" title="0 = no limit"></label>
+    <label>Term starts <input id="tstart" type="date" title="Monday of week 1, used for calendar files"></label>
+    <label>Time limit (s) <input id="tl" type="number" min="10" value="300" style="width:90px"></label>
+    <button id="genBtn" onclick="generate()">Generate timetable</button>
+    <button id="stopBtn" class="sec hide" onclick="stopRun()" title="Stop now and keep the best timetable found so far">Stop</button>
+  </div>
+  <p id="job" class="mute"></p>
+</section>
+
+<section class="card hide" id="res">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">Result <select id="runSel" onchange="loadRun(+this.value)"></select></h2>
+    <div class="row" id="dl"></div>
+  </div>
+  <div class="stats" id="stats" style="margin-top:12px"></div>
+  <details style="margin-top:12px"><summary>Rule checks</summary><div id="rules"></div></details>
+  <details style="margin-top:8px"><summary>Data notes for this run</summary><div class="scroll" id="notes"></div></details>
+</section>
+
+<section class="card hide" id="viewer">
+  <h2>View timetable</h2>
+  <div class="row">
+    <select id="vk" onchange="fillEntities()"><option value="class">Class</option><option value="faculty">Faculty</option><option value="lab">Lab</option><option value="room">Classroom</option></select>
+    <select id="ve" onchange="showTT()" style="min-width:280px"></select>
+    <button class="sec" onclick="resolve()" title="Generate again keeping every locked session where it is and changing as little as possible">Re-solve keeping locked</button>
+    <button class="sec" onclick="undo()">Undo last edit</button>
+    <button class="sec" onclick="calendar()" title="Weekly calendar file for this timetable (needs term start date in settings)">Calendar (.ics)</button>
+    <span class="mute">Click a session to move or lock it.</span>
+  </div>
+  <details style="margin-top:8px" ontoggle="if(this.open)loadHistory()"><summary>Edit history</summary><div class="scroll" id="hist"></div></details>
+  <p id="ttTitle"><b></b><br><span class="mute"></span></p>
+  <div id="tt"></div>
+</section>
+</div>
+
+<dialog id="pwd"><h2>Set a new admin password</h2><p class="mute">You are using the default password. Choose a new one (at least 6 characters).</p>
+  <div class="row"><input id="np" type="password" placeholder="new password"><button onclick="setPwd()">Save</button></div><p id="perr" class="bad"></p></dialog>
+<dialog id="dlg">
+  <h2 id="dTitle"></h2><p id="dInfo" class="mute"></p>
+  <div class="row"><label>Day <select id="dDay"></select></label><label>Start <select id="dHour"></select></label>
+  <label>Room <input id="dRoom" placeholder="auto" style="width:150px"></label></div>
+  <div class="row" style="margin-top:10px"><label><input type="checkbox" id="dLock"> locked (kept on re-solve)</label></div>
+  <div id="dMsg" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="sec" onclick="dlg.close()">Close</button><button onclick="saveMove()">Save</button></div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+let token=localStorage.getItem('tt_token')||'', INFO={}, RUN=null, ENT={}, VIEW=null, SEL=null, SETTINGS={};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path,opt={}){
+  opt.headers=Object.assign({},opt.headers||{}, token?{Authorization:'Bearer '+token}:{});
+  if(opt.json){opt.body=JSON.stringify(opt.json);opt.headers['Content-Type']='application/json';delete opt.json}
+  const r=await fetch(path,opt);
+  if(r.status===401&&INFO.auth){token='';localStorage.removeItem('tt_token');showLogin();throw new Error('login required')}
+  const ct=r.headers.get('content-type')||'';const data=ct.includes('json')?await r.json():await r.text();
+  if(!r.ok)throw new Error(data.detail||data||r.statusText);return data}
+async function openLink(path){ // short-lived download token, never the login token, in links
+  let t='';if(INFO.auth){t=(await api('/api/download-token',{method:'POST'})).token}
+  location.href=path+(t?(path.includes('?')?'&':'?')+'token='+encodeURIComponent(t):'')}
+let ME={};
+
+async function init(){
+  INFO=await api('/api/info');$('ver').textContent='v'+INFO.version;
+  if(INFO.auth&&!token)return showLogin();
+  try{const me=await api('/api/auth/me');ME=me;if(me.must_change_password)$('pwd').showModal();$('authbox').innerHTML=INFO.auth?`<span class="pill">${esc(me.username)} · ${esc(me.role)}</span><button class="sec" onclick="logout()">Sign out</button>`:'<span class="pill">offline mode</span>'}catch(e){return}
+  $('loginCard').classList.add('hide');$('app').classList.remove('hide');
+  SETTINGS=await api('/api/settings');$('term').value=SETTINGS.term;$('dsize').value=SETTINGS.default_division_size;
+  $('tl').value=SETTINGS.solver_time_limit;$('lunch').value=(SETTINGS.lunch_hours||[]).join(',');$('fcap').value=SETTINGS.faculty_max_hours_per_day;$('tstart').value=SETTINGS.term_start||'';$('sat').value=SETTINGS.days.includes('Sat')?'avoid':'off';
+  await refreshFiles();await refreshRuns();
+}
+function showLogin(){$('loginCard').classList.remove('hide');$('app').classList.add('hide')}
+async function doLogin(){try{const r=await api('/api/auth/login',{method:'POST',json:{username:$('lu').value,password:$('lp').value}});
+  token=r.access_token;localStorage.setItem('tt_token',token);$('lerr').textContent='';init()}catch(e){$('lerr').textContent=e.message}}
+async function setPwd(){try{await api(`/api/users/${encodeURIComponent(ME.username)}/password`,{method:'PUT',json:{password:$('np').value}});$('pwd').close()}catch(e){$('perr').textContent=e.message}}
+function logout(){token='';localStorage.removeItem('tt_token');location.reload()}
+
+// ---------------- upload
+const drop=$('drop'),fi=$('fi');
+drop.onclick=()=>fi.click();fi.onchange=()=>upload(fi.files);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
+async function upload(files){
+  const fd=new FormData();for(const f of files)fd.append('files',f);$('uperr').textContent='Uploading…';
+  try{const r=await api('/api/upload',{method:'POST',body:fd});$('uperr').textContent=r.errors.join(' · ');renderFiles(r.active,r.missing)}
+  catch(e){$('uperr').textContent=e.message}fi.value=''}
+async function refreshFiles(){const r=await api('/api/files');renderFiles(r.files,r.missing)}
+function renderFiles(act,missing){
+  const label={rooms:'Classrooms',labs:'Labs',load:'Load allocation'};
+  $('kinds').innerHTML=['rooms','labs','load'].map(k=>{const fs=act.filter(f=>f.kind===k);
+    return `<div class="kind"><b>${fs.length?'<span class="ok">✔</span>':'<span class="bad">✖</span>'} ${label[k]}</b>${fs.map(f=>`<span class="mute">${esc(f.filename)}</span>`).join('<br>')||'<span class="mute">not uploaded</span>'}</div>`}).join('');
+  $('genBtn').disabled=missing.length>0}
+
+// ---------------- validation
+async function checkData(){
+  $('chk').textContent='Reading files…';$('val').innerHTML='';
+  try{const v=await api('/api/validation-report');const s=v.summary;$('chk').textContent='';
+    $('val').innerHTML=`<div class="stats" style="margin-top:10px">${[['Cohorts',s.cohorts],['Divisions',s.divisions],['Sessions',s.sessions],['Hours / week',s.hours],['Hours with faculty TBA',s.tba_hours],['Classrooms',s.classrooms],['Labs',s.labs],['Faculty over max',s.faculty_over_max]].map(([k,x])=>`<div class="stat"><div class="mute">${k}</div><div class="v">${x}</div></div>`).join('')}</div>
+    <details style="margin-top:10px"><summary>${v.problems.filter(p=>p.level!=='info').length} warnings · ${v.problems.length} notes</summary><div class="scroll"><table><tr><th>Level</th><th>Area</th><th>Message</th></tr>${v.problems.map(p=>`<tr><td class="${p.level==='info'?'mute':'bad'}">${p.level}</td><td>${esc(p.area)}</td><td>${esc(p.message)}</td></tr>`).join('')}</table></div></details>`}
+  catch(e){$('chk').textContent=e.message}}
+
+// ---------------- generate
+async function generate(){
+  const days=['Mon','Tue','Wed','Thu','Fri'].concat($('sat').value==='off'?[]:['Sat']);
+  $('genBtn').disabled=true;$('job').textContent='Starting…';$('stopBtn').classList.remove('hide');
+  try{const r=await api('/api/generate',{method:'POST',json:{time_limit:+$('tl').value,settings:{term:$('term').value,days,default_division_size:+$('dsize').value,solver_time_limit:+$('tl').value,lunch_hours:$('lunch').value?$('lunch').value.split(',').map(Number):[],faculty_max_hours_per_day:+$('fcap').value,term_start:$('tstart').value}}});poll(r.id)}
+  catch(e){$('job').textContent=e.message;$('genBtn').disabled=false}}
+async function poll(id){
+  const r=await api('/api/jobs/'+id);$('job').innerHTML=`Run #${id}: <b>${r.status}</b> — ${esc(r.stage)} ${r.message?'<br><span class="bad">'+esc(r.message)+'</span>':''}${(r.problems||[]).map(p=>'<br><span class="bad">'+esc(p)+'</span>').join('')}`;
+  CUR=id;if(r.status==='queued'||r.status==='running'){$('stopBtn').classList.remove('hide');return setTimeout(()=>poll(id),1500)}
+  $('stopBtn').classList.add('hide');$('genBtn').disabled=false;await refreshRuns(r.status==='done'?id:null)}
+
+// ---------------- results
+let CUR=null;
+async function stopRun(){if(!CUR)return;try{const r=await api(`/api/runs/${CUR}/cancel`,{method:'POST'});$('job').textContent=r.message}catch(e){$('job').textContent=e.message}}
+async function refreshRuns(pick){
+  const rs=await api('/api/runs');const done=rs.filter(r=>r.status==='done');
+  if(!done.length)return;$('res').classList.remove('hide');$('viewer').classList.remove('hide');
+  $('runSel').innerHTML=done.map(r=>`<option value="${r.id}">#${r.id} · ${r.term} · ${new Date(r.created_at).toLocaleString()}${r.note?' · '+esc(r.note):''}</option>`).join('');
+  const id=pick||done[0].id;$('runSel').value=id;await loadRun(id)}
+async function loadRun(id){
+  RUN=await api('/api/runs/'+id);const s=RUN.stats;
+  const viol=RUN.rules.reduce((a,r)=>a+r.violations,0);
+  $('stats').innerHTML=[['Rule checks',viol?`<span class="bad">${viol} violations</span>`:'<span class="ok">all pass</span>'],['Sessions',s.sessions],['Hours / week',s.hours],['Faculty TBA hrs',s.tba_hours],['Saturday hrs',s.saturday_hours],['Idle hrs in class days',s.division_idle_hours],['Faculty idle hrs',s.faculty_idle_hours??'—'],['Faculty 1-class days',s.faculty_single_class_days??'—'],['Faculty max hrs/day',s.faculty_max_hours_in_a_day??'—']].concat(s.moved_from_previous!==undefined?[['Moved vs previous run',s.moved_from_previous]]:[]).concat([['Solver',`${s.status||''} ${s.seconds??''}s`+(s.stopped_early?' (stopped)':'')]]).map(([k,x])=>`<div class="stat"><div class="mute">${k}</div><div class="v">${x}</div></div>`).join('');
+  $('rules').innerHTML=`<table><tr><th>Rule</th><th>Check</th><th>Violations</th><th>Result</th></tr>${RUN.rules.map(r=>`<tr><td>${r.rule}</td><td>${esc(r.check)}</td><td>${r.violations}</td><td class="${r.result==='PASS'?'ok':'bad'}">${r.result}</td></tr>`).join('')}</table>`;
+  $('notes').innerHTML=`<table><tr><th>Level</th><th>Area</th><th>Message</th></tr>${RUN.report.map(p=>`<tr><td class="${p.level==='info'?'mute':'bad'}">${p.level}</td><td>${esc(p.area)}</td><td>${esc(p.message)}</td></tr>`).join('')}</table>`;
+  $('dl').innerHTML=[['all','Download all (.zip)'],['class','Class TT'],['lab','Lab TT'],['room','Classroom TT'],['faculty','Faculty TT'],['report','Report']].map(([k,l],i)=>`<button class="${i?'sec':''}" onclick="openLink('/api/export?run_id=${id}&kind=${k}')">${l}</button>`).join('');
+  ENT=await api(`/api/runs/${id}/entities`);fillEntities()}
+function fillEntities(){const k=$('vk').value;const list=ENT[k]||[];
+  $('ve').innerHTML=list.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}${e.hours!==undefined?' ('+e.hours+' h)':''}</option>`).join('');showTT()}
+async function showTT(){
+  const k=$('vk').value,key=$('ve').value;if(!key){$('tt').innerHTML='';return}
+  VIEW=await api(`/api/timetable/${k}?run_id=${RUN.id}&key=${encodeURIComponent(key)}`);
+  $('ttTitle').querySelector('b').textContent=VIEW.title;$('ttTitle').querySelector('span').textContent=VIEW.subtitle+' · '+VIEW.hours+' hrs/week';
+  const blk=new Set(VIEW.blocked.map(x=>x[0]+','+x[1]));let h='<table><tr><th class="time">Time</th>'+VIEW.days.map(d=>`<th>${d}</th>`).join('')+'</tr>';
+  for(let t=0;t<VIEW.slots;t++){const hr=VIEW.start_hour+t;h+=`<tr><td class="time">${String(hr).padStart(2,'0')}:00–${String(hr+1).padStart(2,'0')}:00</td>`;
+    VIEW.days.forEach((d,di)=>{const its=VIEW.items.filter(i=>i.day===di&&i.start<=t&&t<i.start+i.dur);
+      h+=`<td class="${!its.length&&blk.has(di+','+t)?'blk':''}">${its.map(i=>`<div class="it ${i.kind} ${i.start<t?'cont':''}" onclick="openMove(${i.sid})">${i.locked?'<span class="lk" title="locked">🔒</span>':''}${i.start<t?'↳ ':''}${esc(i.text)}</div>`).join('')}</td>`});h+='</tr>'}
+  $('tt').innerHTML=h+'</table>'}
+
+// ---------------- move / lock
+function openMove(sid){SEL=VIEW.items.find(i=>i.sid===sid);if(!SEL)return;
+  $('dTitle').textContent=SEL.course;$('dInfo').textContent=`${SEL.group} · ${SEL.faculty} · ${SEL.type} ${SEL.dur}h · room ${SEL.room}`;
+  $('dDay').innerHTML=VIEW.days.map((d,i)=>`<option value="${d}" ${i===SEL.day?'selected':''}>${d}</option>`).join('');
+  const hours=[];for(let t=0;t+SEL.dur<=VIEW.slots;t++)hours.push(VIEW.start_hour+t);
+  $('dHour').innerHTML=hours.map(x=>`<option value="${x}" ${x===VIEW.start_hour+SEL.start?'selected':''}>${x}:00</option>`).join('');
+  $('dRoom').value='';$('dLock').checked=SEL.locked;$('dMsg').innerHTML='';$('dlg').showModal()}
+async function saveMove(){
+  const body={locked:$('dLock').checked};const day=$('dDay').value,hour=+$('dHour').value;
+  if(day!==VIEW.days[SEL.day]||hour!==VIEW.start_hour+SEL.start){body.day=day;body.hour=hour}
+  if($('dRoom').value.trim())body.room=$('dRoom').value.trim();
+  try{const r=await api(`/api/placement/${RUN.id}/${SEL.sid}`,{method:'PATCH',json:body});
+    const c=Object.entries(r.conflicts);$('dMsg').innerHTML=c.length?'<b class="bad">Conflicts:</b><br>'+c.map(([k,v])=>esc(k)+': '+v.map(x=>esc(x.msg)).join('; ')).join('<br>')+'<br><span class="mute">Saved anyway. Move it again, or use “Re-solve keeping locked”.</span>':'<b class="ok">Saved — no rule broken.</b>';
+    await showTT();const rr=await api('/api/runs/'+RUN.id);RUN=rr}catch(e){$('dMsg').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
+async function undo(){if(!RUN)return;try{const r=await api(`/api/runs/${RUN.id}/undo`,{method:'POST'});await showTT();RUN=await api('/api/runs/'+RUN.id);loadHistory()}catch(e){alert(e.message)}}
+async function loadHistory(){if(!RUN)return;const h=await api(`/api/runs/${RUN.id}/history`);
+  $('hist').innerHTML=h.length?`<table><tr><th>When</th><th>Who</th><th>Session</th><th>From</th><th>To</th><th></th></tr>${h.map(e=>`<tr class="${e.undone?'mute':''}"><td>${new Date(e.at).toLocaleString()}</td><td>${esc(e.user)}</td><td>${esc(e.session)}</td><td>${esc(e.from)}</td><td>${esc(e.to)}</td><td>${e.undone?'undone':''}</td></tr>`).join('')}</table>`:'<p class="mute">No edits yet.</p>'}
+async function calendar(){if(!RUN)return;const k=$('vk').value,key=$('ve').value;
+  try{const txt=await api(`/api/ical?run_id=${RUN.id}&kind=${k}&key=${encodeURIComponent(key)}`,{headers:{}});
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'}));a.download=($('ve').selectedOptions[0].text.split(' (')[0]||'timetable').replace(/[^A-Za-z0-9]+/g,'_')+'.ics';a.click()}
+  catch(e){alert(e.message+(e.message.includes('term_start')?'\n\nSet it with: PUT /api/settings {"term_start":"2026-07-20"}':''))}}
+async function resolve(){if(!RUN)return;$('job').textContent='Re-solving…';
+  try{const r=await api(`/api/runs/${RUN.id}/resolve`,{method:'POST',json:{time_limit:+$('tl').value}});window.scrollTo({top:0,behavior:'smooth'});poll(r.id)}catch(e){$('job').textContent=e.message}}
+init().catch(e=>{document.body.insertAdjacentHTML('beforeend','<p class="bad" style="padding:20px">'+esc(e.message)+'</p>')});
+</script>
+</body>
+</html>

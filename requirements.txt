@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+python-multipart>=0.0.9
+pyjwt>=2.8
+ortools>=9.10
+openpyxl>=3.1

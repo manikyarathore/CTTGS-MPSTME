@@ -1,40 +1,13 @@
-version: "3.9"
 services:
-  mongo:
-    image: mongo:7
-    ports: ["27017:27017"]
-    volumes: ["mongo_data:/data/db"]
-
-  scheduler-engine:
-    build: ./scheduler-engine
-    ports: ["9000:9000"]
+  timetable:
+    build: .
+    ports: ["8000:8000"]
     environment:
-      - PORT=9000
-      - SCHEDULER_CALLBACK_URL=http://server:5000
-    depends_on: []
-
-  server:
-    build: ./server
-    ports: ["5000:5000"]
-    environment:
-      - PORT=5000
-      - MONGO_URI=mongodb://mongo:27017/cttgs
-      - JWT_SECRET=change_this_to_a_long_random_string
-      - JWT_EXPIRES_IN=8h
-      - SCHEDULER_ENGINE_URL=http://scheduler-engine:9000
-      - CLIENT_ORIGIN=http://localhost:5173
-    depends_on:
-      - mongo
-      - scheduler-engine
-
-  client:
-    build: ./client
-    ports: ["5173:5173"]
-    environment:
-      - VITE_API_URL=http://localhost:5000/api
-      - VITE_SOCKET_URL=http://localhost:5000
-    depends_on:
-      - server
-
+      TT_AUTH: "on"
+      TT_ADMIN_USER: admin
+      TT_ADMIN_PASSWORD: change-me-now      # set your own before first start
+      # TT_DB_URL: postgresql+psycopg://tt:tt@db/tt   # optional, add psycopg to requirements
+    volumes: ["tt-data:/data"]
+    restart: unless-stopped
 volumes:
-  mongo_data:
+  tt-data:
