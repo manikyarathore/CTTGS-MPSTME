@@ -130,11 +130,14 @@ def put_settings(db, patch: dict):
 
 
 def get_overrides(db) -> Overrides:
-    return Overrides.from_dict(get_doc(db, "overrides"))
+    ov = Overrides.from_dict(get_doc(db, "overrides"))
+    ov.hod = hod_flags(db)              # kept in its own document; rides along so runs see who is HOD
+    return ov
 
 
 def put_override(db, section, key, value):
     ov = get_overrides(db).to_dict()
+    ov.pop("hod", None)
     if section not in ov:
         raise ValueError(f"unknown override section {section}")
     if value is None:
@@ -143,3 +146,11 @@ def put_override(db, section, key, value):
         ov[section][key] = value
     put_doc(db, "overrides", ov)
     return ov
+
+
+def hod_flags(db) -> dict:
+    """{faculty name: True/False} set by the admin; anyone not listed falls back to the load sheet's designation"""
+    return get_doc(db, "hod") or {}
+
+
+from ..engine.settings import is_hod, HOD_RE  # noqa: E402,F401  (kept here for older imports)

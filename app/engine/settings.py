@@ -44,7 +44,7 @@ class Settings:
     idle_penalty: int = 4                   # idle hour inside a class day beyond one lunch hour
     max_consec_theory_faculty: int = 2      # rule 1
     max_consec_hours_class: int = 5         # rule 2
-    max_theory_per_day_per_course: int = 1
+    max_theory_per_day_per_course: int = 2  # lecture hours of one subject per day per group
     max_labs_per_day_per_course: int = 1
     tutorial_counts_as_theory: bool = True
     default_division_size: int = 60
@@ -59,9 +59,14 @@ class Settings:
         "B Tech AI", "MBA AI", "B Tech CSEDS", "B Tech MXTC", "B Tech Mech"])
     max_extra_load: int = 2                 # a faculty member may be given at most this many hours above max load
     faculty_max_hours_per_day: int = 7      # hard cap per faculty per day (0 = no cap)
+    faculty_max_day_span: int = 8           # hard: first class start to last class end, per faculty per day (0 = off)
+    preferred_hours_penalty: int = 6        # per hour a faculty member teaches outside their preferred hours
+    elective_theory_in_labs: bool = True    # elective lectures may use a lab with enough seats when no classroom is free
+    lab_extra_seats: int = 0                # a lab batch may be this many students above the lab's seats (0 = exact)
     faculty_idle_penalty: int = 2           # idle hour inside a faculty day beyond one free hour
     faculty_single_class_penalty: int = 6   # coming in for just one hour
     lunch_hours: list = field(default_factory=list)   # e.g. [12, 13]: every class gets >=1 of these free
+    hod_free_day: str = "Wed"               # heads of department teach nothing on this day ("" = off)
     stability_penalty: int = 5              # re-solve: cost per session moved away from the previous run
     term_start: str = ""                    # YYYY-MM-DD (Monday of week 1) for calendar export
     term_weeks: int = 15
@@ -145,6 +150,8 @@ class Settings:
                 e.append(f"{k} must be at least 1")
         if self.solver_time_limit < 5:
             e.append("solver_time_limit must be at least 5 seconds")
+        if self.hod_free_day and self.hod_free_day not in self.days:
+            e.append(f"hod_free_day must be one of {self.days} or empty")
         if self.term_start:
             import datetime
             try:
@@ -159,6 +166,14 @@ class Settings:
         return e
 
 
+HOD_RE = __import__("re").compile(r"\bho\.?d\b|head of (the )?dep", __import__("re").I)
+
+
+def is_hod(flags: dict, name: str, designation: str) -> bool:
+    """the admin's mark wins; otherwise the load sheet's designation ("HoD", "Head of Department")"""
+    return bool(flags[name]) if name in flags else bool(HOD_RE.search(designation or ""))
+
+
 @dataclass
 class Overrides:
     """Manual fixes on top of the uploaded data."""
@@ -167,6 +182,7 @@ class Overrides:
     faculty: dict = field(default_factory=dict)     # "Name": {"max_load": 16, "unavailable": [["Mon", 8], ...]}
     courses: dict = field(default_factory=dict)     # "CSBS|5|Business Strategy": {"faculty": [["Name", 3, 0]]}
     programme_rooms: dict = field(default_factory=dict)   # "CSBS": ["E.CR.402", "E.CL.401"] (replaces the sheet's list)
+    hod: dict = field(default_factory=dict)               # "Name": true/false, the admin's HOD marks (else designation)
 
     def to_dict(self):
         return asdict(self)

@@ -17,12 +17,15 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(20), default="student")   # admin | faculty | student
+    role: Mapped[str] = mapped_column(String(20), default="student")   # admin | dean | faculty | student
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
     email: Mapped[str] = mapped_column(String(200), nullable=True)
     faculty_name: Mapped[str] = mapped_column(String(200), nullable=True)   # their own timetable in emails
     division: Mapped[str] = mapped_column(String(200), nullable=True)       # e.g. "CSBS S5 Div A"
     notify: Mapped[bool] = mapped_column(Boolean, default=True)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=True)   # shown in the RAIDEN app
+    batch: Mapped[int] = mapped_column(Integer, nullable=True)              # students: lab/tutorial batch (1, 2, ...)
+    electives: Mapped[list] = mapped_column(JSON, nullable=True)            # students: elective course names
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -109,3 +112,51 @@ class Notification(Base):
     status: Mapped[str] = mapped_column(String(20), default="queued")   # queued | sent | failed | skipped
     error: Mapped[str] = mapped_column(Text, default="")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ClassChange(Base):
+    """one-day change to the published timetable, made from the RAIDEN app:
+    extra = an extra class, cancel = a class does not happen, room = a class moves to another room that day"""
+    __tablename__ = "class_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)               # YYYY-MM-DD
+    kind: Mapped[str] = mapped_column(String(10))                           # extra | cancel | room
+    skey: Mapped[str] = mapped_column(String(400), nullable=True)           # cancel / room: which class
+    division: Mapped[str] = mapped_column(String(120), nullable=True)       # extra: "CSBS S6|0"
+    batch: Mapped[int] = mapped_column(Integer, nullable=True)              # extra: one batch only (None = whole class)
+    course: Mapped[str] = mapped_column(String(300), nullable=True)
+    kind_of_class: Mapped[str] = mapped_column(String(10), default="TH")    # TH | LAB | TUT
+    faculty: Mapped[str] = mapped_column(String(200), nullable=True)
+    hour: Mapped[int] = mapped_column(Integer, nullable=True)
+    dur: Mapped[int] = mapped_column(Integer, default=1)
+    room: Mapped[str] = mapped_column(String(120), nullable=True)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Announcement(Base):
+    __tablename__ = "announcements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    audience: Mapped[str] = mapped_column(String(160), default="all")      # all | students | faculty | division id
+    created_by: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ChangeRequest(Base):
+    """a teacher asks the admin for a change (leave, move, swap, extra class, ...)"""
+    __tablename__ = "change_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(80), index=True)
+    faculty: Mapped[str] = mapped_column(String(200), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="other")         # leave | move | swap | extra | other
+    date: Mapped[str] = mapped_column(String(10), nullable=True)
+    skey: Mapped[str] = mapped_column(String(400), nullable=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(10), default="pending")     # pending | approved | rejected
+    response: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)

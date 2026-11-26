@@ -16,7 +16,7 @@ from ..engine import export as X, ical
 from ..engine.verify import rule_table
 from ..services import backup as BK, notify, preview, runs, store
 from ..services import auth as A
-from ..services.auth import admin_only, any_user, hash_password, make_token, verify_password, ROLES
+from ..services.auth import admin_only, any_user, dean_or_admin, hash_password, make_token, verify_password, ROLES
 
 api = APIRouter(prefix="/api")
 
@@ -300,6 +300,24 @@ def put_faculty(name: str, body: FacultyIn, force: bool = False, db: Session = D
     val = {k: v for k, v in body.model_dump().items() if v is not None}
     _guard_load(db, "faculty", name, val)
     return store.put_override(db, "faculty", name, val)["faculty"][name]
+
+
+class HodIn(BaseModel):
+    hod: Optional[bool] = Field(None, description="true / false; null goes back to the load sheet's designation")
+
+
+@api.put("/faculty/{name}/hod", dependencies=[Depends(admin_only)])
+def put_hod(name: str, body: HodIn, force: bool = False, db: Session = Depends(get_db)):
+    """mark someone as head of department (or not); this never changes the timetable"""
+    _check_key(db, "faculty", name, force)
+    flags = store.hod_flags(db)
+    if body.hod is None:
+        flags.pop(name, None)
+    else:
+        flags[name] = body.hod
+    store.put_doc(db, "hod", flags)
+    return {"name": name, "hod": store.is_hod(flags, name, preview.builder(db).desig.get(name, "")),
+            "set_by_admin": name in flags}
 
 
 @api.get("/rooms", dependencies=[Depends(any_user)])
@@ -715,6 +733,53 @@ def timetable(kind: str, key: str = Query(..., description="division id 'CSBS S5
         raise HTTPException(404, f"no {kind} '{key}'")
 
 
+@api.get("/faculty-status")
+def faculty_status(run_id: Optional[int] = None, day: Optional[str] = None, hour: Optional[int] = None,
+                   db: Session = Depends(get_db), p=Depends(dean_or_admin)):
+    """every teacher's status at one day and hour (busy / free / unavailable), plus each one's week grid.
+    The dean sees the published timetable only; the admin can pick any run."""
+    tt = _tt(db, run_id, p)
+    cfg, b = tt.cfg, tt.b
+    days, nh = list(cfg.days), cfg.end_hour - cfg.start_hour
+    if day is not None and day not in days:
+        bad(f"day must be one of {days}")
+    if hour is not None and not (cfg.start_hour <= hour < cfg.end_hour):
+        bad(f"hour must be between {cfg.start_hour} and {cfg.end_hour - 1}")
+    d = days.index(day) if day else 0
+    h = (hour - cfg.start_hour) if hour is not None else 0
+    unav = b.faculty_unavailable()
+    names = sorted({s.faculty for s in b.sessions if not s.tba} | set(b.maxload))
+    grid = {f: [["free"] * nh for _ in days] for f in names}
+    at = {f: {} for f in names}
+    for f, cells in unav.items():
+        for dd, hh in cells:
+            if f in grid and dd < len(days) and hh < nh:
+                grid[f][dd][hh] = "unavailable"
+    for s in b.sessions:
+        if s.tba or s.sid not in tt.place or s.faculty not in grid:
+            continue
+        dd, hh = tt.place[s.sid]
+        for k in range(hh, min(hh + s.dur, nh)):
+            grid[s.faculty][dd][k] = "busy"
+            at[s.faculty][(dd, k)] = {"course": s.course, "kind": s.kind, "group": f"{s.prog} S{s.sem} {s.group_label}".strip(),
+                                      "room": tt.room_of.get(s.sid), "from": cfg.start_hour + hh,
+                                      "until": cfg.start_hour + hh + s.dur}
+    hods = store.hod_flags(db)
+    out = []
+    for f in names:
+        row = grid[f]
+        nxt = next(((cfg.start_hour + k, at[f][(d, k)]) for k in range(h + 1, nh) if (d, k) in at[f]), None)
+        out.append({"name": f, "designation": b.desig.get(f, ""), "hod": store.is_hod(hods, f, b.desig.get(f, "")),
+                    "status": row[d][h], "now": at[f].get((d, h)),
+                    "next": {"hour": nxt[0], **nxt[1]} if nxt else None,
+                    "free_today": row[d].count("free"), "busy_today": row[d].count("busy"),
+                    "week_hours": sum(r.count("busy") for r in row), "grid": row})
+    counts = {k: sum(1 for x in out if x["status"] == k) for k in ("free", "busy", "unavailable")}
+    r = get_run(db, run_id, p)
+    return {"run_id": r.id, "published": r.published_at is not None, "days": days, "start_hour": cfg.start_hour,
+            "end_hour": cfg.end_hour, "day": days[d], "hour": cfg.start_hour + h, "counts": counts, "faculty": out}
+
+
 @api.get("/sessions")
 def sessions_list(run_id: Optional[int] = None, db: Session = Depends(get_db), p=Depends(any_user)):
     tt = _tt(db, run_id, p)
@@ -745,6 +810,17 @@ def patch_placement(run_id: int, sid: int, body: MoveIn, db: Session = Depends(g
     except (ValueError, KeyError) as e:
         bad(e)
     return {"ok": not conflicts, "conflicts": conflicts, "rules": rule_table(r.errors or {}), "stats": stats}
+
+
+class LockIn(BaseModel):
+    sids: list[int]
+    locked: bool = True
+
+
+@api.post("/runs/{run_id}/lock", dependencies=[Depends(admin_only)])
+def lock_sessions(run_id: int, body: LockIn, db: Session = Depends(get_db), p=Depends(admin_only)):
+    """lock or unlock many sessions at once, e.g. a whole class before re-solving the others"""
+    return {"changed": runs.lock_many(db, get_run(db, run_id), body.sids, body.locked, user=p.username)}
 
 
 @api.get("/runs/{run_id}/free-slots/{sid}", dependencies=[Depends(admin_only)])

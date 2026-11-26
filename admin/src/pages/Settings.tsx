@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth, useIsAdmin, useSettings, useToast } from "../lib/app";
-import { Button, Field, Input, PageHead, Sheet, Spinner } from "../components/ui";
+import { Button, Field, Input, PageHead, Select, Sheet, Spinner } from "../components/ui";
 import { Appearance, Backups, Curricula, Email } from "../components/SettingsExtras";
 
 type Def = { k: string; label: string; hint: string };
@@ -12,7 +12,9 @@ const GROUPS: { title: string; lead: string; fields: Def[] }[] = [
     { k: "max_consec_hours_class", label: "Hours in a row a class may have", hint: "Then at least one hour off." },
     { k: "max_extra_load", label: "Extra hours a faculty member may get above max load", hint: "Never more. Generation stops and fixes are refused if anyone would go above it." },
     { k: "lab_hours", label: "Length of a lab, in hours", hint: "" },
-    { k: "max_theory_per_day_per_course", label: "Lectures of one course per day", hint: "Per division." },
+    { k: "max_theory_per_day_per_course", label: "Lecture hours of one course per day", hint: "Per division." },
+    { k: "lab_extra_seats", label: "Extra students a lab may take above its seats", hint: "0 = never more students than seats. Batches are counted exactly (61 students = 31 + 30)." },
+    { k: "faculty_max_day_span", label: "Hours a faculty member may be in college", hint: "From the start of their first class to the end of their last. 0 turns this off." },
     { k: "max_labs_per_day_per_course", label: "Labs of one course per day", hint: "Per batch." },
   ] },
   { title: "Preferences", lead: "Weights the solver trades against each other. Higher means it tries harder to avoid that thing.", fields: [
@@ -21,6 +23,7 @@ const GROUPS: { title: string; lead: string; fields: Def[] }[] = [
     { k: "idle_penalty", label: "Class idle hour", hint: "Beyond one free hour a day." },
     { k: "saturday_penalty", label: "Teaching on Saturday", hint: "Per hour." },
     { k: "late_penalty", label: "Session in the last hour of the day", hint: "" },
+    { k: "preferred_hours_penalty", label: "Class outside a faculty member's preferred hours", hint: "Per hour. Preferred hours come from the availability sheet (Type = Prefers)." },
     { k: "stability_penalty", label: "Moving a session when re-solving", hint: "Keeps re-solves close to the previous run." },
   ] },
   { title: "Speed", lead: "How long generation searches. A valid week usually appears within seconds; the rest is polishing.", fields: [
@@ -89,6 +92,22 @@ export default function Settings() {
                 <label className="flex items-center justify-between gap-6 py-3">
                   <span className="min-w-0"><span className="text-[14px]">Hours a lab may start at</span><span className="block text-xs text-ink-3">Clock hours, separated by commas.</span></span>
                   <Input disabled={!admin} value={labStarts} onChange={(e) => setLabStarts(e.target.value)} className="w-32 shrink-0" />
+                </label>
+              )}
+              {g.title === "Rules" && (
+                <label className="flex items-center justify-between gap-6 py-3">
+                  <span className="min-w-0"><span className="text-[14px]">Elective lectures may use a lab</span><span className="block text-xs text-ink-3">When no classroom is free and the lab has enough seats. Classrooms are always tried first.</span></span>
+                  <input type="checkbox" disabled={!admin} checked={!!f.elective_theory_in_labs} onChange={(e) => setF({ ...f, elective_theory_in_labs: e.target.checked })}
+                    className="size-5 shrink-0 accent-[var(--acc)]" />
+                </label>
+              )}
+              {g.title === "Rules" && (
+                <label className="flex items-center justify-between gap-6 py-3">
+                  <span className="min-w-0"><span className="text-[14px]">Day heads of department have no classes</span><span className="block text-xs text-ink-3">HODs come from the load sheet or Data → Faculty. "None" turns this off.</span></span>
+                  <Select disabled={!admin} value={f.hod_free_day ?? ""} onChange={(e) => setF({ ...f, hod_free_day: e.target.value })} className="w-32 shrink-0">
+                    <option value="">None</option>
+                    {(f.days as string[]).map((d) => <option key={d} value={d}>{d}</option>)}
+                  </Select>
                 </label>
               )}
             </div>

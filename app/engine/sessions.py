@@ -16,7 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from . import ingest as I
-from .settings import Inputs, Overrides, Settings
+from .settings import Inputs, Overrides, Settings, is_hod
 
 ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
 
@@ -37,6 +37,11 @@ class Cohort:
 
     def units(self):
         return [(self.cid, d, b) for d in range(self.n_div) for b in range(self.nb)]
+
+    def batch_size(self, b):
+        """students in lab batch b of a division: 61 in 2 batches -> 31 and 30"""
+        base, extra = divmod(self.size, max(self.nb, 1))
+        return max(base + (1 if b < extra else 0), 1)
 
     def div_name(self, d):
         return f"{self.cid} Div {chr(65 + d)}"
@@ -189,13 +194,25 @@ class Builder:
         raw.update({k: list(v) for k, v in self.ov.programme_rooms.items()})
         self.prog_rooms = self._resolve_rooms(raw)
         sheets, self.extra, self.strength = [], {}, {}
+        self.sheet_structure = {}
         for p in inputs.loads:
-            sh, ex, st = I.read_load_workbook(p, self.report)
+            sh, ex, st = I.read_load_workbook(p, self.report, structure=self.sheet_structure)
             sheets += sh
             self.extra.update(ex)
             self.strength.update(st)
-        self.avail_rows = I.read_availability(inputs.availability, self.cfg, self.report) \
+        self.prefer_rows = []
+        self.avail_rows = I.read_availability(inputs.availability, self.cfg, self.report, self.prefer_rows) \
             if getattr(inputs, "availability", None) else []
+        # "All faculty" rows (e.g. a department meeting): nobody teaches then, so no session goes there
+        self.meeting = set()
+        for name, day, a, b in [x for x in self.avail_rows if x[0] == I.ALL_FACULTY]:
+            if day in self.cfg.days:
+                self.meeting |= {(self.cfg.days.index(day), h - self.cfg.start_hour)
+                                 for h in range(max(a, self.cfg.start_hour), min(b, self.cfg.end_hour))}
+        self.avail_rows = [x for x in self.avail_rows if x[0] != I.ALL_FACULTY]
+        if self.meeting:
+            self.info("Availability", "No classes for anyone at " + ", ".join(
+                f"{self.cfg.days[d]} {t + self.cfg.start_hour}:00" for d, t in sorted(self.meeting)))
         self._unavail = None
         if not sheets:
             raise ValueError("no load-allocation sheet found (needs Course / Programme / Sem. / Div columns)")
@@ -216,6 +233,10 @@ class Builder:
                 cn = canon_faculty(n, list(self.maxload)) if not is_p else n
                 self.maxload.setdefault(cn, v)
                 self.desig.setdefault(cn, s.desig.get(n, ""))
+            for n, v in s.desig.items():                  # a designation without a maximum load still counts
+                if v and n not in s.maxload:
+                    self.desig.setdefault(canon_faculty(n, list(self.maxload) + list(self.desig)) if not is_p
+                                          else n, v)
         for f, o in self.ov.faculty.items():
             if o.get("max_load") is not None:
                 self.maxload[f] = int(o["max_load"])
@@ -357,7 +378,6 @@ class Builder:
                     self.new_sid(), course, co.prog, co.sem, "TH", 1, f or tba, co.size * len(divs), "CR", label,
                     units=us, spread_key=(rid, "TH", k), order_key=(rid, "TH", k, f or tba),
                     home_div=(co.cid, divs[0]) if len(divs) == 1 else None, tba=f is None, source=src))
-        bsize = max(co.size // co.nb, 1)
         for kind, per in (("LAB", r.pr), ("TUT", r.tut)):
             if not per or not B:
                 continue
@@ -373,14 +393,16 @@ class Builder:
                         f = self.take(ppool, cfg.lab_hours)
                         self.sessions.append(Session(
                             self.new_sid(), course, co.prog, co.sem, "LAB", cfg.lab_hours, f or tba,
-                            bsize * len(us), lab_pool(course), label, units=us, spread_key=(rid, "LAB", j),
+                            sum(co.batch_size(u[2]) for u in us), lab_pool(course), label, units=us,
+                            spread_key=(rid, "LAB", j),
                             order_key=(rid, "LAB", j, f or tba), restrict=self.fy(co, course),
                             tba=f is None, source=src))
                 else:
                     for _ in range(per):
                         f = self.take(ppool, 1)
                         self.sessions.append(Session(
-                            self.new_sid(), course, co.prog, co.sem, "TUT", 1, f or tba, bsize * len(us), "CR",
+                            self.new_sid(), course, co.prog, co.sem, "TUT", 1, f or tba,
+                            sum(co.batch_size(u[2]) for u in us), "CR",
                             label, units=us, spread_key=(rid, "TUT", j), order_key=(rid, "TUT", j, f or tba),
                             tba=f is None, source=src))
 
@@ -528,11 +550,16 @@ class Builder:
     def build(self):
         cfg = self.cfg
         cur_core, cur_elec = [], []
-        for prog, structure in cfg.curricula.items():
+        # a "Course structure" sheet in the load file replaces the built-in curriculum for the semesters it lists
+        curricula = {p: dict(st) for p, st in cfg.curricula.items()}
+        for prog, sems in self.sheet_structure.items():   # the file's structure is complete for that programme
+            curricula[prog] = dict(sems)
+            self.info(prog, f"Course structure from the load file: semester(s) {', '.join(sorted(sems, key=int))}")
+        for prog, structure in curricula.items():
             c, e = self.curriculum_rows(prog, structure)
             cur_core += c
             cur_elec += [(prog, sem, lab, rows) for sem, lab, rows in e]
-        cur_progs = set(cfg.curricula)
+        cur_progs = set(curricula)
         others = [r for r in self.primary_rows if r.programme not in cur_progs]
         self.build_cohorts(others + cur_core + [r for *_, rs in cur_elec for r in rs])
         for co in self.cohorts.values():
@@ -623,8 +650,15 @@ class Builder:
             seen[base] += 1
             s.skey = f"{base}#{seen[base]}"
         self.by_skey = {s.skey: s for s in self.sessions}
+        # a placeholder lab (chemistry / drawing missing from the labs file) only matters if a session needs it
+        need = {s.pool for s in self.sessions}
+        unused = {r.code for r in self.labs if r.style == "placeholder" and r.pool not in need}
+        if unused:
+            self.labs = [r for r in self.labs if r.code not in unused]
+            self.report[:] = [x for x in self.report if not (x[1] == "Labs" and any(f"'{c}'" in x[2] for c in unused))]
         self.check_overrides()
         self.faculty_unavailable()
+        self.faculty_prefer()
         nomax = [f for f, d, mx, ex, h in self.load_report() if mx is None]
         if nomax:
             self.warn("Load", f"{len(nomax)} faculty have no maximum load in the sheet, so the extra-load limit "
@@ -697,8 +731,36 @@ class Builder:
             for day, hour in o.get("unavailable") or []:
                 if day in cfg.days and cfg.start_hour <= int(hour) < cfg.end_hour:
                     out[f].add((cfg.days.index(day), int(hour) - cfg.start_hour))
+        # heads of department are kept free on one day of the week (default Wednesday)
+        if cfg.hod_free_day in cfg.days:
+            d = cfg.days.index(cfg.hod_free_day)
+            hods = [f for f in known if is_hod(getattr(self.ov, "hod", {}) or {}, f, self.desig.get(f, ""))]
+            for f in hods:
+                out[f] |= {(d, t) for t in range(cfg.slots)}
+            if hods:
+                self.info("HOD", f"No classes on {cfg.hod_free_day} for {len(hods)} HOD(s): {', '.join(hods)}")
+        for f in known:                                    # everyone is in the meeting
+            if self.meeting:
+                out[f] |= self.meeting
         self._unavail = {f: v for f, v in out.items() if v}
         return self._unavail
+
+    def faculty_prefer(self):
+        """{faculty: {(day_idx, slot_idx)}} hours a faculty member would like to teach in (a soft wish)"""
+        if getattr(self, "_prefer", None) is not None:
+            return self._prefer
+        cfg, out = self.cfg, defaultdict(set)
+        known = sorted({s.faculty for s in self.sessions if not s.tba} | set(self.maxload))
+        for name, day, a, b in self.prefer_rows:
+            f = next((k for k in known if k == name), None) or next((k for k in known if same_person(name, k)), None)
+            if f is None:
+                self.warn("Availability", f"'{name}' (preferred hours) matches no faculty in the load sheet: ignored")
+                continue
+            if day in cfg.days:
+                out[f] |= {(cfg.days.index(day), h - cfg.start_hour)
+                           for h in range(max(a, cfg.start_hour), min(b, cfg.end_hour))}
+        self._prefer = dict(out)
+        return self._prefer
 
     def overloaded(self):
         """faculty given more than max load + the allowed extra: [(faculty, max_load, assigned, allowed)]"""

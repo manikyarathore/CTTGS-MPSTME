@@ -99,7 +99,9 @@ def faculty(db):
     un = b.faculty_unavailable()
     cfg = b.cfg
     sheet = {f for f in un if not (f in ov and ov[f].get("unavailable") is not None)}
+    hods = store.hod_flags(db)
     return [{"name": f, "designation": b.desig.get(f, ""), "max_load": b.maxload.get(f),
+             "hod": store.is_hod(hods, f, b.desig.get(f, "")), "hod_set_by_admin": f in hods,
              "extra_offered": b.extra_hours(f), "assigned_hours": hrs.get(f, 0), "courses": sorted(courses[f]),
              "allowed": (b.maxload[f] + cfg.max_extra_load) if b.maxload.get(f) is not None else None,
              "unavailable": sorted([cfg.days[d], cfg.start_hour + t] for d, t in un.get(f, ())),

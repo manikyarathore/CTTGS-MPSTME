@@ -12,16 +12,18 @@ RULES = [  # (code, what it checks, error key)
     ("R6b", "Elective option: own lecture and lab never overlap", "elective option clash"),
     ("R6c", "No faculty in two places at once", "faculty clash"),
     ("R6d", "No room double-booked", "room double-booked"),
-    ("R6e", "Faculty only in their available hours", "faculty unavailable"),
+    ("R6e", "Faculty only in their available hours (and nobody in a meeting slot)", "faculty unavailable"),
     ("R7a", "Room capacity at least the group size", "room too small"),
-    ("R7b", "Right room type (classroom / correct lab)", "wrong room type"),
+    ("R7b", "Right room type (classroom / correct lab; a small elective lecture may use a lab)", "wrong room type"),
     ("R7c", "Programmes use only their own rooms or shared ones", "room of another programme"),
     ("R8", "Reserved (School of Commerce) labs never used", "reserved lab used"),
     ("R8b", "Labs used only in free (green) grid slots", "room used outside its free hours"),
-    ("F1", "Faculty within the maximum hours per day", "faculty over daily maximum"),
+    ("F1", "Faculty within the maximum teaching hours a day and in college at most 8 hours a day (settable)",
+     "faculty over daily maximum"),
     ("F2", "No faculty above max load + the allowed extra hours (2 by default)", "faculty over max load"),
-    ("L1", "Every class gets a lunch hour (when lunch hours are set)", "no lunch hour"),
-    ("S1", "Same course at most once a day per group", "same course twice in a day"),
+    ("L1", "Every class (all its batches together) gets a free hour in the break window, when one is set",
+     "no lunch hour"),
+    ("S1", "Same course at most 2 lecture hours a day per group (labs once)", "same course twice in a day"),
     ("S2", "Every session placed and given a room", "no room"),
 ]
 
@@ -112,25 +114,37 @@ def check(b, place, room_of):
                     errs["R1 3 theory lectures in a row"].append({"msg": f"{f}: {run} theory hours in a row up to "
                                                                          f"{where((d, t))}"})
 
-    if cfg.faculty_max_hours_per_day:
-        for f, m in fac.items():
-            if f.startswith("TBA"):
-                continue
-            for d in range(ND):
-                n = sum(1 for t in range(cfg.slots) if m.get((d, t)))
-                if n > cfg.faculty_max_hours_per_day:
-                    errs["faculty over daily maximum"].append(
-                        {"msg": f"{f} teaches {n} hrs on {cfg.days[d]} (max {cfg.faculty_max_hours_per_day})"})
+    span = getattr(cfg, "faculty_max_day_span", 0)
+    for f, m in fac.items():
+        if f.startswith("TBA"):
+            continue
+        for d in range(ND):
+            busy = [t for t in range(cfg.slots) if m.get((d, t))]
+            if cfg.faculty_max_hours_per_day and len(busy) > cfg.faculty_max_hours_per_day:
+                errs["faculty over daily maximum"].append(
+                    {"msg": f"{f} teaches {len(busy)} hrs on {cfg.days[d]} (max {cfg.faculty_max_hours_per_day})"})
+            if span and busy and busy[-1] - busy[0] + 1 > span:
+                errs["faculty over daily maximum"].append(
+                    {"msg": f"{f} is in college {busy[-1] - busy[0] + 1} hrs on {cfg.days[d]} "
+                            f"({busy[0] + cfg.start_hour}:00-{busy[-1] + 1 + cfg.start_hour}:00, max {span})"})
+    for s in S:                                    # meeting slots ("All faculty" rows): nobody teaches
+        hit = [sl for sl in slots(s) if sl in getattr(b, "meeting", set())]
+        if hit:
+            errs["faculty unavailable"].append({"sid": s.sid, "msg": f"{s.course} during the meeting at {where(hit[0])}"})
     for f, mx, h, allowed in b.overloaded():
         errs["faculty over max load"].append({"msg": f"{f}: {h} hrs/week, max load {mx} + {cfg.max_extra_load} "
                                                      f"extra = {allowed}"})
     lunch = [h - cfg.start_hour for h in cfg.lunch_hours if cfg.start_hour <= h < cfg.end_hour]
     if lunch:
-        for u, m in act.items():
+        divs = defaultdict(list)
+        for u in act:
+            divs[(u[0], u[1])].append(u)
+        for (cid, dv), us in divs.items():
             for d in range(ND):
-                if all(m.get((d, t)) for t in lunch):
-                    errs["no lunch hour"].append({"msg": f"{u[0]} Div {chr(65 + u[1])}-B{u[2] + 1} has no free "
-                                                         f"lunch hour on {cfg.days[d]}"})
+                if all(any(act[u].get((d, t)) for u in us) for t in lunch):
+                    errs["no lunch hour"].append({"msg": f"{cid} Div {chr(65 + dv)} has no common free hour between "
+                                                         f"{lunch[0] + cfg.start_hour}:00 and "
+                                                         f"{lunch[-1] + 1 + cfg.start_hour}:00 on {cfg.days[d]}"})
 
     rm = defaultdict(lambda: defaultdict(list))
     for s in S:
@@ -139,10 +153,12 @@ def check(b, place, room_of):
             errs["no room"].append({"sid": s.sid, "msg": f"{s.course} ({s.group_label}) has no room"})
             continue
         room = room_by[r]
-        if room.cap < s.size:
+        if room.cap + (getattr(cfg, "lab_extra_seats", 0) if s.kind == "LAB" else 0) < s.size:
             errs["room too small"].append({"sid": s.sid, "msg": f"{r} holds {room.cap}, group is {s.size}"})
-        if (s.kind == "LAB") != (room.kind == "LAB") or (s.kind == "LAB" and room.pool != s.pool) or \
-                (room.restrict and room.restrict != s.restrict):
+        lab_lecture = (s.kind == "TH" and s.elective and room.kind == "LAB"
+                       and getattr(cfg, "elective_theory_in_labs", False))
+        if ((s.kind == "LAB") != (room.kind == "LAB") and not lab_lecture) or \
+                (s.kind == "LAB" and room.pool != s.pool) or (room.restrict and room.restrict != s.restrict):
             errs["wrong room type"].append({"sid": s.sid, "msg": f"{s.course} {s.kind} in {r}"})
         owners = owner_of.get(r)
         if owners and s.prog not in owners:
@@ -167,7 +183,8 @@ def check(b, place, room_of):
         for d, l in m.items():
             if len(l) > lim:
                 errs["same course twice in a day"].append({"sid": l[0], "sids": l,
-                                                           "msg": f"{b.sessions[l[0]].course} twice on {cfg.days[d]}"})
+                                                           "msg": f"{b.sessions[l[0]].course}: {len(l)} on "
+                                                                  f"{cfg.days[d]} (max {lim})"})
 
     sat = cfg.days.index("Sat") if "Sat" in cfg.days else -1
     gaps = 0

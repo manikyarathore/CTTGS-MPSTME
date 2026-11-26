@@ -317,6 +317,20 @@ def move(db, run: Run, sid: int, day=None, hour=None, room=None, locked=None, us
     return _recheck(db, run, tt, sid, p)
 
 
+def lock_many(db, run: Run, sids, locked=True, user=""):
+    """lock or unlock many sessions at once (e.g. a whole class) so a re-solve keeps them where they are"""
+    timetable_for(db, run)                     # refuses runs that are not finished
+    want, n = set(int(x) for x in sids), 0
+    for p in db.scalars(select(Placement).where(Placement.run_id == run.id, Placement.sid.in_(want))):
+        if p.locked != bool(locked):
+            before = _snap(p)
+            p.locked = bool(locked)
+            db.add(PlacementEdit(run_id=run.id, sid=p.sid, skey=p.skey, before=before, after=_snap(p), username=user))
+            n += 1
+    db.commit()
+    return n
+
+
 def _recheck(db, run, tt, sid, p):
     tt.place[sid] = (p.day, p.start)
     tt.room_of[sid] = p.room

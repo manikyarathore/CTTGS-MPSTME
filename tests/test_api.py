@@ -167,3 +167,15 @@ def test_login_throttle():
         codes = [c.post("/api/auth/login", json={"username": "admin", "password": "nope"}).status_code
                  for _ in range(10)]
         assert 429 in codes
+
+
+def test_lock_whole_class_then_resolve_the_rest(client):
+    rid = next(r["id"] for r in client.get("/api/runs").json() if r["status"] == "done")
+    sess = client.get("/api/sessions", params={"run_id": rid}).json()
+    mine = [s for s in sess if s["prog"] == "CSBS" and s["sem"] == 5]
+    r = client.post(f"/api/runs/{rid}/lock", json={"sids": [s["sid"] for s in mine], "locked": True}).json()
+    assert r["changed"] >= 0
+    sess = client.get("/api/sessions", params={"run_id": rid}).json()
+    assert all(s["locked"] for s in sess if s["prog"] == "CSBS" and s["sem"] == 5)
+    r = client.post(f"/api/runs/{rid}/lock", json={"sids": [s["sid"] for s in mine], "locked": False}).json()
+    assert r["changed"] == len(mine)

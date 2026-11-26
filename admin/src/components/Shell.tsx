@@ -1,16 +1,17 @@
 import clsx from "clsx";
 import { ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { ArrowUp, ArrowUpRight, CalendarRange, Database, History, LayoutGrid, LogOut, Map, Moon, Play, SlidersHorizontal, Sun, User, Users } from "lucide-react";
+import { ArrowUp, ArrowUpRight, CalendarRange, Database, History, LayoutGrid, LogOut, Map, Moon, Play, SlidersHorizontal, Sun, User, UserCheck, Users } from "lucide-react";
 import { theme } from "../lib/theme";
 import { useAuth, useRun, useSelectedRun } from "../lib/app";
 import { Dot } from "./ui";
 
-const NAV = [
+const NAV: { to: string; label: string; icon: typeof User; admin?: boolean; roles?: string[] }[] = [
   { to: "/", label: "Overview", icon: LayoutGrid, admin: true },
   { to: "/me", label: "My week", icon: User },
   { to: "/data", label: "Data", icon: Database, admin: true },
   { to: "/generate", label: "Generate", icon: Play, admin: true },
+  { to: "/staff", label: "Faculty status", icon: UserCheck, roles: ["admin", "dean"] },
   { to: "/timetables", label: "Timetables", icon: CalendarRange },
   { to: "/map", label: "Floor map", icon: Map },
   { to: "/runs", label: "Runs", icon: History, admin: true },
@@ -100,7 +101,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { me, authOn, logout, version } = useAuth();
   const loc = useLocation();
   const keep = loc.search; // keep ?run= across pages
-  const nav = NAV.filter((n) => !n.admin || !authOn || me?.role === "admin");
+  const nav = NAV.filter((n) => !authOn || (n.roles ? n.roles.includes(me?.role || "") : !n.admin || me?.role === "admin"));
   return (
     <div className="min-h-full">
       {/* floating pill navigation */}

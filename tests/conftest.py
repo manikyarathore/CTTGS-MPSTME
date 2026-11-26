@@ -12,6 +12,7 @@ ORIGINAL = SAMPLE / "original"          # the college's real files, with their g
 os.environ["TT_HOME"] = tempfile.mkdtemp(prefix="tt-test-")
 os.environ["TT_AUTH"] = "on"
 os.environ["TT_ADMIN_PASSWORD"] = "testpass1"
+os.environ["TT_DEMO_USERS"] = "off"
 
 from app.engine.settings import Inputs, Settings, Overrides  # noqa: E402
 

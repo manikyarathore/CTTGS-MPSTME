@@ -1,5 +1,6 @@
 import clsx from "clsx";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { AlertTriangle, Lock } from "lucide-react";
 import { Item, View } from "../lib/api";
@@ -97,7 +98,7 @@ function Tile({ it, mode, bad, editable, onSelect, overlay }:
         overlay ? "relative rotate-[-1.5deg] cursor-grabbing shadow-[0_18px_40px_-12px_rgba(10,25,60,.55)]" : "absolute",
         TONE[it.kind],
         canDrag ? "cursor-grab hover:ring-1 hover:ring-ink-3/60" : !overlay && "cursor-pointer hover:ring-1 hover:ring-ink-3/60",
-        isDragging && "opacity-30",
+        isDragging && !overlay && "opacity-30",
         bad && "ring-2 ring-bad",
       )}>
       <div className="flex items-start gap-1">
@@ -130,7 +131,7 @@ function Tile({ it, mode, bad, editable, onSelect, overlay }:
 function Cell({ d, t, blocked, hot, hint }: { d: number; t: number; blocked: boolean; hot: boolean; hint: "ok" | "no" | null }) {
   const { setNodeRef } = useDroppable({ id: `c-${d}-${t}`, data: { d, t } });
   return (
-    <div ref={setNodeRef} style={{ top: t * ROW, height: ROW }}
+    <div ref={setNodeRef} data-cell={`${d}-${t}`} style={{ top: t * ROW, height: ROW }}
       className={clsx("absolute inset-x-0 border-t border-grid transition-colors",
         blocked && "bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--grid)_6px_7px)]",
         hint === "ok" && "bg-ok/12", hint === "no" && "bg-ink/[0.04]",
@@ -151,6 +152,37 @@ export function Board({ view, mode, editable, conflicts, onMove, onSelect, hints
   const blocked = useMemo(() => new Set(view.blocked.map(([d, t]) => `${d}-${t}`)), [view.blocked]);
   const [drag, setDrag] = useState<Item | null>(null);
   const [over, setOver] = useState<{ d: number; t: number } | null>(null);
+  // pointer drags follow the real cursor: the page zoom (html { zoom }) throws dnd-kit's own positions off,
+  // so the slot under the cursor comes from elementsFromPoint and the card is drawn at the cursor
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const pointerDrag = useRef(false);
+  const overRef = useRef<{ d: number; t: number } | null>(null);
+  const stopTrack = useRef<() => void>(() => {});
+  const track = () => {
+    const zoom = () => parseFloat(getComputedStyle(document.documentElement).zoom || "1") || 1;
+    const move = (e: PointerEvent) => {
+      const z = zoom();
+      setGhost({ x: e.clientX / z, y: e.clientY / z });
+      const cell = document.elementsFromPoint(e.clientX, e.clientY)
+        .find((el) => (el as HTMLElement).dataset?.cell) as HTMLElement | undefined;
+      const hit = cell ? cell.dataset.cell!.split("-").map(Number) : null;
+      const next = hit ? { d: hit[0], t: hit[1] } : null;
+      if (next?.d !== overRef.current?.d || next?.t !== overRef.current?.t) {
+        overRef.current = next;
+        setOver(next);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    stopTrack.current = () => window.removeEventListener("pointermove", move);
+  };
+  const reset = () => {
+    stopTrack.current();
+    pointerDrag.current = false;
+    setDrag(null);
+    setOver(null);
+    setGhost(null);
+    setHints(null);
+  };
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
   const usedDays = useMemo(() => view.days.map((_, d) => view.items.some((i) => i.day === d)), [view]);
 
@@ -158,6 +190,14 @@ export function Board({ view, mode, editable, conflicts, onMove, onSelect, hints
     const it = e.active.data.current as Item;
     setDrag(it);
     setHints(null);
+    overRef.current = null;
+    const ev = e.activatorEvent as PointerEvent;
+    pointerDrag.current = typeof PointerEvent !== "undefined" && ev instanceof PointerEvent;
+    if (pointerDrag.current) {
+      const z = parseFloat(getComputedStyle(document.documentElement).zoom || "1") || 1;
+      setGhost({ x: ev.clientX / z, y: ev.clientY / z });
+      track();
+    }
     hintsFor?.(it.sid).then((sl) => {
       // a start is good when the whole session fits there; colour every hour it would cover
       const cover = new Set<string>();
@@ -167,10 +207,8 @@ export function Board({ view, mode, editable, conflicts, onMove, onSelect, hints
   };
   const onEnd = (e: DragEndEvent) => {
     const it = e.active.data.current as Item;
-    const target = e.over?.data.current as { d: number; t: number } | undefined;
-    setDrag(null);
-    setOver(null);
-    setHints(null);
+    const target = pointerDrag.current ? overRef.current : (e.over?.data.current as { d: number; t: number } | undefined);
+    reset();
     if (!target || (target.d === it.day && target.t === it.start)) return;
     onMove(it.sid, target.d, view.start_hour + target.t);
   };
@@ -181,12 +219,12 @@ export function Board({ view, mode, editable, conflicts, onMove, onSelect, hints
         screenReaderInstructions: { draggable: "Press space or enter to pick up the session, arrow keys to move it, space again to drop it, escape to cancel." },
         announcements: {
           onDragStart: ({ active }) => `Picked up ${(active.data.current as Item)?.course}.`,
-          onDragOver: ({ over }) => over ? `Over ${view.days[(over.data.current as any).d]} ${view.start_hour + (over.data.current as any).t}:00.` : "Not over a time slot.",
-          onDragEnd: ({ active, over }) => over ? `Moved ${(active.data.current as Item)?.course} to ${view.days[(over.data.current as any).d]} ${view.start_hour + (over.data.current as any).t}:00.` : "Not moved.",
+          onDragOver: ({ over }) => { const o = pointerDrag.current ? overRef.current : (over?.data.current as any); return o ? `Over ${view.days[o.d]} ${view.start_hour + o.t}:00.` : "Not over a time slot."; },
+          onDragEnd: ({ active, over }) => { const o = pointerDrag.current ? overRef.current : (over?.data.current as any); return o ? `Dropped ${(active.data.current as Item)?.course} on ${view.days[o.d]} ${view.start_hour + o.t}:00.` : "Not moved."; },
           onDragCancel: () => "Move cancelled.",
         },
-      }} onDragEnd={onEnd} onDragCancel={() => { setDrag(null); setOver(null); setHints(null); }}
-      onDragOver={(e) => setOver((e.over?.data.current as any) ?? null)}>
+      }} onDragEnd={onEnd} onDragCancel={reset}
+      onDragOver={(e) => { if (!pointerDrag.current) setOver((e.over?.data.current as any) ?? null); }}>
       <div className="overflow-x-auto rounded-[10px] border border-grid-strong bg-sheet">
         <div className="grid min-w-[880px]" style={{ gridTemplateColumns: `64px repeat(${days}, minmax(140px, 1fr))` }}>
           <div className="sticky top-0 z-[2] border-b border-grid-strong bg-sheet" />
@@ -219,8 +257,13 @@ export function Board({ view, mode, editable, conflicts, onMove, onSelect, hints
         </div>
       </div>
       <DragOverlay dropAnimation={null}>
-        {drag ? <Tile it={drag} mode={mode} bad={false} editable={false} overlay /> : null}
+        {drag && !ghost ? <Tile it={drag} mode={mode} bad={false} editable={false} overlay /> : null}
       </DragOverlay>
+      {drag && ghost && createPortal(
+        <div className="pointer-events-none fixed z-50 -translate-x-4 -translate-y-4 opacity-95"
+          style={{ left: ghost.x, top: ghost.y }} aria-hidden>
+          <Tile it={drag} mode={mode} bad={false} editable={false} overlay />
+        </div>, document.body)}
     </DndContext>
   );
 }

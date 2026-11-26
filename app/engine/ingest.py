@@ -364,8 +364,9 @@ class LoadSheet:
     meta: dict = field(default_factory=dict)   # layout (columns/rows) for tools that edit the sheet
 
 
-def read_load_workbook(path, report, file_label=""):
-    """-> (load sheets, {faculty: extra hours offered}, {(programme, sem): students per division})"""
+def read_load_workbook(path, report, file_label="", structure=None):
+    """-> (load sheets, {faculty: extra hours offered}, {(programme, sem): students per division}).
+    structure (dict, optional) is filled from a "Course structure" sheet: {programme: {"4": [[course, credits]]}}"""
     wb = openpyxl.load_workbook(path, data_only=True)
     sheets, extra, strength = [], {}, {}
     for ws in wb.worksheets:
@@ -374,6 +375,21 @@ def read_load_workbook(path, report, file_label=""):
             sh = _read_load_sheet(ws, r0, report)
             if sh and sh.rows:
                 sheets.append(sh)
+            continue
+        # optional "course structure" sheet: Programme | Sem | Course | Credits (this year's syllabus)
+        r3, h3 = _header_row(ws, ["programme", "sem", "course", "credit"], max_rows=5)
+        if r3:
+            cp, cs, cc, cr = _col(h3, "programme"), _col(h3, "sem"), _col(h3, "course"), _col(h3, "credit")
+            n = 0
+            for r in range(r3 + 1, ws.max_row + 1):
+                p, sem, course, cred = (ws.cell(r, c).value for c in (cp, cs, cc, cr))
+                sem = _num(sem)
+                if p and sem and isinstance(course, str) and course.strip():
+                    if structure is not None:
+                        structure.setdefault(norm_prog(p), {}).setdefault(str(sem), []).append(
+                            [re.sub(r"\s+", " ", course.strip()), _num(cred) or 0])
+                    n += 1
+            report.append(("info", "Load", f"Sheet '{ws.title}': course structure, {n} courses"))
             continue
         # optional "class strength" sheet: Programme | Sem | Students per division
         r2, h2 = _header_row(ws, ["programme", "sem", "student"], max_rows=5)
@@ -425,9 +441,14 @@ def _clock(v):
     return h
 
 
-def read_availability(path, cfg, report):
-    """Faculty | Day | From | To  -> [(faculty, day, from_hour, to_hour)] of hours the faculty is NOT available.
-    Day may be a day name or 'All'; blank From/To means the whole day."""
+ALL_FACULTY = "*"          # an availability row for "All faculty": a meeting slot nobody teaches in
+
+
+def read_availability(path, cfg, report, prefer=None):
+    """Faculty | Day | From | To [| Type]  -> [(faculty, day, from_hour, to_hour)] of hours the faculty is NOT
+    available. Day may be a day name or 'All'; blank From/To means the whole day. Faculty 'All' (or 'All faculty',
+    'Everyone') = every faculty member, e.g. a department meeting. Type 'Prefers' marks hours the faculty member
+    would like to teach in instead (a wish, not a block); those rows go to `prefer` when it is given."""
     wb = openpyxl.load_workbook(path, data_only=True)
     out = []
     for ws in wb.worksheets:
@@ -436,11 +457,16 @@ def read_availability(path, cfg, report):
             continue
         cf, cd = _col(hdr, "faculty"), _col(hdr, "day")
         c_from, c_to = _col(hdr, "from", "start"), _col(hdr, "to", "end")
+        c_type = _col(hdr, "type")
         for r in range(r0 + 1, ws.max_row + 1):
             name, day = ws.cell(r, cf).value, ws.cell(r, cd).value
             if not name or not day:
                 continue
             name = clean_fac(name)
+            if name.strip().lower() in ("all", "all faculty", "everyone", "all faculties", "*"):
+                name = ALL_FACULTY
+            kind = str(ws.cell(r, c_type).value or "").strip().lower() if c_type else ""
+            wish = kind.startswith("prefer")
             d = str(day).strip().lower()
             if d in ("all", "every day", "everyday", "daily", "*"):
                 days = list(cfg.days)
@@ -459,9 +485,16 @@ def read_availability(path, cfg, report):
                                                        f"'from' ({a}:00); row ignored"))
                 continue
             for dn in days:
-                out.append((name, dn, a, b))
+                if wish:
+                    if prefer is not None and name != ALL_FACULTY:
+                        prefer.append((name, dn, a, b))
+                else:
+                    out.append((name, dn, a, b))
     report.append(("info", "Availability", f"{len(out)} unavailable periods read for "
                                            f"{len({o[0] for o in out})} faculty"))
+    if prefer:
+        report.append(("info", "Availability", f"{len(prefer)} preferred periods for "
+                                               f"{len({o[0] for o in prefer})} faculty"))
     return out
 
 
@@ -496,7 +529,8 @@ def _read_load_sheet(ws, r0, report):
     tp_row = None
     for r in range(r0 + 1, r0 + 5):
         vals = [str(ws.cell(r, c).value or "").strip().upper() for c in range(1, ws.max_column + 1)]
-        if vals.count("T") + vals.count("P") > 6:
+        pairs = sum(1 for a, b in zip(vals, vals[1:]) if a == "T" and b == "P")
+        if vals.count("T") + vals.count("P") > 6 or pairs >= 1:
             tp_row = r
             break
     if tp_row is None:

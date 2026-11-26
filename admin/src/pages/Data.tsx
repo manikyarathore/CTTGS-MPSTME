@@ -169,7 +169,7 @@ function Check() {
 }
 
 // ---------------------------------------------------------------- faculty
-type Fac = { name: string; designation: string; max_load: number | null; extra_offered: number; assigned_hours: number; courses: string[]; override: any;
+type Fac = { name: string; designation: string; hod: boolean; hod_set_by_admin: boolean; max_load: number | null; extra_offered: number; assigned_hours: number; courses: string[]; override: any;
   allowed: number | null; unavailable: [string, number][]; unavailable_from_sheet: boolean };
 function Faculty() {
   const f = useQuery({ queryKey: ["faculty"], queryFn: () => api<Fac[]>("/api/faculty"), retry: false });
@@ -195,7 +195,7 @@ function Faculty() {
             const extra = x.max_load != null && x.assigned_hours > x.max_load && !over;
             return (
               <tr key={x.name} className="cursor-pointer hover:bg-paper" onClick={() => setSel(x)}>
-                <td className="font-medium">{x.name}</td>
+                <td className="font-medium">{x.name}{x.hod && <span className="mono ml-1.5 rounded-full bg-ink px-1.5 py-px text-[10px] font-semibold text-sheet">HOD</span>}</td>
                 <td className="text-ink-2">{x.designation || "—"}</td>
                 <td>
                   <div className="flex items-baseline justify-between text-[13px]">
@@ -234,6 +234,11 @@ function FacultyDrawer({ fac, onClose }: { fac: Fac | null; onClose: () => void 
     onSuccess: () => { toast("ok", `Saved for ${fac!.name}. It applies from the next generation.`); inval(); onClose(); },
     onError: (e: Error) => toast("bad", e.message),
   });
+  const hod = useMutation({
+    mutationFn: (v: boolean | null) => api(`/api/faculty/${encodeURIComponent(fac!.name)}/hod`, { method: "PUT", json: { hod: v } }),
+    onSuccess: (r: { hod: boolean }) => { toast("ok", `${fac!.name} is ${r.hod ? "now marked as HOD" : "not an HOD"}.`); inval(); onClose(); },
+    onError: (e: Error) => toast("bad", e.message),
+  });
   const s = settings.data;
   const hours = s ? Array.from({ length: s.end_hour - s.start_hour }, (_, i) => s.start_hour + i) : [];
   const toggle = (k: string) => setOff((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
@@ -243,6 +248,18 @@ function FacultyDrawer({ fac, onClose }: { fac: Fac | null; onClose: () => void 
         <div className="space-y-6">
           <p className="text-sm text-ink-2">{fac.assigned_hours} hours a week across {fac.courses.length} courses. Load sheet maximum: {fac.max_load ?? "none"}{fac.allowed != null ? `, so never more than ${fac.allowed} (at most ${fac.allowed - fac.max_load!} extra)` : ""}.</p>
           <ul className="space-y-1 text-sm">{fac.courses.map((c) => <li key={c} className="text-ink-2">{c}</li>)}</ul>
+          {admin && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-grid px-4 py-3">
+              <div>
+                <div className="text-[13px] font-medium">Head of department (HOD)</div>
+                <div className="text-xs text-ink-3">{fac.hod_set_by_admin ? "Set here." : `From the load sheet${fac.designation ? ` ("${fac.designation}")` : ""}.`} The dean can filter by HODs. This never changes the timetable.</div>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant={fac.hod ? "primary" : "quiet"} disabled={hod.isPending} onClick={() => hod.mutate(!fac.hod)}>{fac.hod ? "HOD ✓" : "Mark as HOD"}</Button>
+                {fac.hod_set_by_admin && <Button size="sm" variant="ghost" disabled={hod.isPending} onClick={() => hod.mutate(null)}>Use load sheet</Button>}
+              </div>
+            </div>
+          )}
           {admin && s && (<>
             <Field label="Maximum load (hours a week)" hint="Leave empty to use the load sheet's value.">
               <Input type="number" min={0} value={max} onChange={(e) => setMax(e.target.value)} className="w-32" />

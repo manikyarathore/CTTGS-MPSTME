@@ -84,6 +84,11 @@ export default function Timetables() {
     },
     onError: (e: Error) => toast("bad", e.message),
   });
+  const lockAll = useMutation({
+    mutationFn: (b: { sids: number[]; locked: boolean }) => api<{ changed: number }>(`/api/runs/${runId}/lock`, { method: "POST", json: b }),
+    onSuccess: (r, b) => { toast("ok", b.locked ? `Locked ${r.changed} session${r.changed === 1 ? "" : "s"}. A re-solve keeps them where they are.` : `Unlocked ${r.changed} session${r.changed === 1 ? "" : "s"}.`); refresh(); },
+    onError: (e: Error) => toast("bad", e.message),
+  });
   const undo = useMutation({
     mutationFn: () => api(`/api/runs/${runId}/undo`, { method: "POST" }),
     onSuccess: () => { toast("info", "Last edit undone."); refresh(); },
@@ -157,6 +162,13 @@ export default function Timetables() {
             {v.subtitle.split(" · ").map((s) => <span key={s}>{s}</span>)}
             <span>{v.hours} hours a week</span>
             {locked > 0 && <span className="flex items-center gap-1"><Lock size={13} />{locked} locked</span>}
+            {admin && kind === "class" && v.items.length > 0 && (
+              <Button size="sm" disabled={lockAll.isPending}
+                title={locked === v.items.length ? "Let a re-solve move this class again" : "Keep this whole class exactly as it is when you re-solve"}
+                onClick={() => lockAll.mutate({ sids: v.items.map((i) => i.sid), locked: locked !== v.items.length })}>
+                {locked === v.items.length ? <><Unlock size={14} />Unlock this class</> : <><Lock size={14} />Lock this class</>}
+              </Button>
+            )}
           </div>
           <Legend />
         </div>

@@ -5,7 +5,7 @@ import { api, UserRec } from "../lib/api";
 import { useAuth, useToast } from "../lib/app";
 import { Button, Drawer, Empty, Field, Input, PageHead, Select, Sheet, Spinner, Table } from "../components/ui";
 
-const ROLE_TEXT: Record<string, string> = { admin: "Uploads, generates, edits and publishes", faculty: "Sees the published timetable", student: "Sees the published timetable" };
+const ROLE_TEXT: Record<string, string> = { admin: "Uploads, generates, edits and publishes", dean: "Sees every teacher's free or busy status", faculty: "Sees the published timetable", student: "Sees the published timetable" };
 const BLANK = { username: "", password: "", role: "faculty", email: "", faculty_name: "", division: "", notify: true };
 
 /** names for the "whose timetable" pickers: faculty from the data, divisions from the cohorts */
@@ -81,7 +81,7 @@ export default function Users() {
   return (
     <>
       <Lists />
-      <PageHead title="Users" lead="Admins change and publish timetables. Faculty and students see only the published one, and get an email when it changes." />
+      <PageHead title="Users" lead="Admins change and publish timetables. The dean sees which teachers are free or in class. Faculty and students see only the published one, and get an email when it changes." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Sheet pad={false}>
           {users.isLoading ? <div className="p-5"><Spinner /></div> : (
@@ -118,22 +118,51 @@ export default function Users() {
               <Input required minLength={6} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" />
             </Field>
             <Field label="Role"><Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              <option value="faculty">Faculty</option><option value="student">Student</option><option value="admin">Admin</option></Select></Field>
+              <option value="faculty">Faculty</option><option value="student">Student</option><option value="dean">Dean</option><option value="admin">Admin</option></Select></Field>
             <PersonFields f={form} set={(p) => setForm({ ...form, ...p })} />
             <Button type="submit" variant="primary" disabled={add.isPending}>Add user</Button>
           </form>
         </Sheet>
+        <ImportAccounts />
       </div>
       <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit ? `Edit ${edit.username}` : ""}>
         {edit && (
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
             <Field label="Role"><Select value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>
-              <option value="faculty">Faculty</option><option value="student">Student</option><option value="admin">Admin</option></Select></Field>
+              <option value="faculty">Faculty</option><option value="student">Student</option><option value="dean">Dean</option><option value="admin">Admin</option></Select></Field>
             <PersonFields f={edit} set={(p) => setEdit({ ...edit, ...p })} />
             <Button type="submit" variant="primary" disabled={save.isPending}>Save</Button>
           </form>
         )}
       </Drawer>
     </>
+  );
+}
+
+
+/** many students / teachers at once for the RAIDEN app: one row per person in an Excel or CSV sheet */
+function ImportAccounts() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const imp = useMutation({
+    mutationFn: (f: File) => { const fd = new FormData(); fd.append("file", f); return api<{ added: number; updated: number; errors: string[] }>("/api/m/accounts/import", { method: "POST", body: fd }); },
+    onSuccess: (r) => {
+      toast(r.errors.length ? "bad" : "ok", `${r.added} added, ${r.updated} updated` + (r.errors.length ? ` · ${r.errors.length} rows skipped: ${r.errors.slice(0, 3).join("; ")}` : "."));
+      qc.invalidateQueries({ queryKey: ["users"] });
+    },
+    onError: (e: Error) => toast("bad", e.message),
+  });
+  return (
+    <Sheet title="Import for the RAIDEN app" className="lg:col-start-2">
+      <p className="text-sm text-ink-2">One row per person: role (student / teacher / dean), login (SAP ID or college email), password, name, class,
+        batch, electives (separated by ;) and, for teachers, their name as it appears in the load sheet. Existing logins are updated.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <label className="inline-flex cursor-pointer items-center rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper">
+          {imp.isPending ? "Importing…" : "Choose Excel or CSV"}
+          <input type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) imp.mutate(f); e.target.value = ""; }} />
+        </label>
+        <a className="text-sm font-semibold underline" href="/static/Raiden_accounts_template.xlsx" download>Template</a>
+      </div>
+    </Sheet>
   );
 }

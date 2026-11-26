@@ -123,7 +123,8 @@ export default function Generate() {
   if (!f) return <Spinner />;
   const missing = files.data?.missing || [];
   const set = (k: string, v: any) => setF((x) => ({ ...x!, [k]: v }));
-  const lunchKey = (f.lunch_hours || []).join(",");
+  const lunch: number[] = [...(f.lunch_hours || [])].sort((x: number, y: number) => x - y);
+  const range = (a: number, b: number) => Array.from({ length: Math.max(b - a, 1) }, (_, i) => a + i);
   const hours = Array.from({ length: 24 }, (_, i) => i);
 
   return (
@@ -160,10 +161,21 @@ export default function Generate() {
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Day starts"><Select value={f.start_hour} onChange={(e) => set("start_hour", +e.target.value)}>{hours.slice(6, 12).map((h) => <option key={h} value={h}>{h}:00</option>)}</Select></Field>
               <Field label="Day ends"><Select value={f.end_hour} onChange={(e) => set("end_hour", +e.target.value)}>{hours.slice(14, 22).map((h) => <option key={h} value={h}>{h}:00</option>)}</Select></Field>
-              <Field label="Lunch">
-                <Select value={lunchKey} onChange={(e) => set("lunch_hours", e.target.value ? e.target.value.split(",").map(Number) : [])}>
-                  <option value="">No fixed lunch</option><option value="12,13">One free hour, 12 to 2</option><option value="12">12 to 1</option><option value="13">1 to 2</option>
-                </Select>
+              <Field label="Break: one free hour between" hint={lunch.length ? `Every class gets at least one free hour from ${lunch[0]}:00 to ${lunch[lunch.length - 1] + 1}:00, every day.` : "No break hour is kept free."}>
+                <div className="flex items-center gap-2">
+                  <Select aria-label="Break from" value={lunch.length ? lunch[0] : ""} className="min-w-0 flex-1"
+                    onChange={(e) => { const a = e.target.value === "" ? null : +e.target.value; const b = lunch.length ? lunch[lunch.length - 1] + 1 : (a ?? 0) + 2;
+                      set("lunch_hours", a === null ? [] : range(a, Math.max(b, a + 1))); }}>
+                    <option value="">None</option>
+                    {hours.filter((h) => h >= f.start_hour && h < f.end_hour).map((h) => <option key={h} value={h}>{h}:00</option>)}
+                  </Select>
+                  <span className="text-sm text-ink-3">to</span>
+                  <Select aria-label="Break to" value={lunch.length ? lunch[lunch.length - 1] + 1 : ""} disabled={!lunch.length} className="min-w-0 flex-1"
+                    onChange={(e) => set("lunch_hours", range(lunch[0], +e.target.value))}>
+                    {!lunch.length && <option value="">—</option>}
+                    {hours.filter((h) => lunch.length && h > lunch[0] && h <= f.end_hour).map((h) => <option key={h} value={h}>{h}:00</option>)}
+                  </Select>
+                </div>
               </Field>
               <Field label="Students per division" hint="Until real strengths are set per class"><Input type="number" min={5} value={f.default_division_size} onChange={(e) => set("default_division_size", +e.target.value)} /></Field>
               <Field label="Max faculty hours a day" hint="0 means no limit"><Input type="number" min={0} value={f.faculty_max_hours_per_day} onChange={(e) => set("faculty_max_hours_per_day", +e.target.value)} /></Field>

@@ -20,6 +20,7 @@ const Users = lazy(() => import("./pages/Users"));
 const Settings = lazy(() => import("./pages/Settings"));
 const MyWeek = lazy(() => import("./pages/MyWeek"));
 const FloorMap = lazy(() => import("./pages/FloorMap"));
+const Staff = lazy(() => import("./pages/Staff"));
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: false } } });
 
@@ -39,7 +40,8 @@ function Gate() {
     <Shell>
       <Suspense fallback={<Spinner />}>
         <Routes>
-          <Route path="/" element={me && me.role !== "admin" ? <Navigate to="/me" replace /> : <Overview />} />
+          <Route path="/" element={me?.role === "dean" ? <Navigate to="/staff" replace /> : me && me.role !== "admin" ? <Navigate to="/me" replace /> : <Overview />} />
+          <Route path="/staff" element={!me || me.role === "admin" || me.role === "dean" ? <Staff /> : <Navigate to="/me" replace />} />
           <Route path="/me" element={<MyWeek />} />
           <Route path="/map" element={<FloorMap />} />
           <Route path="/data" element={<Data />} />

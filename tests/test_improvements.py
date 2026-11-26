@@ -52,7 +52,10 @@ def test_faculty_days_and_daily_cap(solved):
 
 
 def test_lunch_hour(inputs):
-    tt, errs, _ = pipeline.generate(inputs, Settings(lunch_hours=[12, 13], solver_time_limit=90), Overrides())
+    # lab batches are counted exactly (odd classes have one batch a student bigger); the sample college's many
+    # 30-seat labs then only fit a lunch-hour week if a lab may take one student above its seats
+    tt, errs, _ = pipeline.generate(inputs, Settings(lunch_hours=[12, 13], solver_time_limit=90, lab_extra_seats=1),
+                                    Overrides())
     assert errs == {}
 
 

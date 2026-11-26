@@ -74,6 +74,6 @@ def assign(b, place, elig, fixed=None, prefer=None):
         if not cand:
             failures.append(s)
             continue
-        cand.sort(key=lambda r: (r.code != owner, r.code in home_set, r.cap, r.code))
+        cand.sort(key=lambda r: (r.kind != "CR", r.code != owner, r.code in home_set, r.cap, r.code))
         take(s, cand[0])
     return room_of, home, failures

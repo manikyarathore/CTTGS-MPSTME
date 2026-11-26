@@ -16,7 +16,7 @@ from .. import config
 from ..db.models import User
 from ..db.session import get_db
 
-ROLES = ("admin", "faculty", "student")
+ROLES = ("admin", "dean", "faculty", "student")
 
 
 def hash_password(pw, salt=None):
@@ -49,6 +49,27 @@ def ensure_admin(db: Session):
     for u in db.scalars(select(User).where(User.role == "admin", User.must_change_password.is_(False))):
         if verify_password("admin", u.password_hash):      # older installs still on the default password
             u.must_change_password = True
+    db.commit()
+
+
+DEMO_USERS = [   # login, password, role, name, faculty_name, class, batch, electives
+    ("dean@nmims.edu", "Raiden@Dean1", "dean", "Dean (demo)", None, None, None, None),
+    ("poulami.das@nmims.edu", "Raiden@Teach1", "faculty", "Dr. Poulami Das", "Dr. Poulami Das", None, None, None),
+    ("70572300001", "Raiden@Stud1", "student", "Demo Student", None, "CSBS S6 Div A", 1,
+     ["Cognitive Science & Analytics", "Quantum Computation & Quantum Information"]),
+]
+
+
+def ensure_demo_users(db: Session):
+    """a fresh install gets one dean, one teacher and one student to try the RAIDEN app with
+    (TT_DEMO_USERS=off skips this; delete them on the Users page once real accounts are in)"""
+    if os.environ.get("TT_DEMO_USERS", "on").lower() in ("off", "0", "false", "no"):
+        return
+    if db.scalar(select(User).where(User.role.in_(("dean", "faculty", "student")))):
+        return
+    for login, pw, role, name, fac, div, batch, el in DEMO_USERS:
+        db.add(User(username=login, password_hash=hash_password(pw), role=role, display_name=name,
+                    faculty_name=fac, division=div, batch=batch, electives=el, notify=False))
     db.commit()
 
 
@@ -118,4 +139,5 @@ def require(*roles):
 
 
 admin_only = require("admin")
+dean_or_admin = require("admin", "dean")   # the dean sees every teacher's free/busy status
 any_user = require()

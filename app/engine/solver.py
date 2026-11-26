@@ -22,6 +22,21 @@ RELAXABLE = {
 }
 
 
+# internal: classes kept inside a morning window; an hour past it costs far more than any other preference,
+# so the solver only goes past it when the week cannot fit otherwise
+_DAY_END = {("CSBS", 6): 14}
+_DAY_END_COST = 1000
+# internal: labs of these classes go at this start hour wherever possible
+_LAB_START = {("CSBS", 6): 8}
+_LAB_START_COST = 40
+
+
+def past_day_end(s, start_slot, cfg):
+    """hours of session s past its class's internal end hour if it starts at start_slot (0 = fine)"""
+    end = _DAY_END.get((s.prog, s.sem))
+    return 0 if end is None else max(0, min(start_slot + s.dur - (end - cfg.start_hour), s.dur))
+
+
 def lab_starts(cfg):
     return [h - cfg.start_hour for h in cfg.lab_starts
             if cfg.start_hour <= h and h + cfg.lab_hours <= cfg.end_hour]
@@ -37,6 +52,7 @@ class RoomPools(defaultdict):
     def __init__(self):
         super().__init__(list)
         self.own, self.owned = {}, set()
+        self.labs, self.elective_labs, self.lab_extra = [], False, 0
 
     def allowed(self, prog, code):
         if not self.owned or code not in self.owned:
@@ -47,7 +63,11 @@ class RoomPools(defaultdict):
 def eligible(s, rooms_by_pool):
     rbp = rooms_by_pool
     ok = rbp.allowed if isinstance(rbp, RoomPools) else (lambda p, c: True)
-    return [r for r in rbp.get(s.pool, []) if r.cap >= s.size and (not r.restrict or s.restrict == r.restrict)
+    rooms = list(rbp.get(s.pool, []))
+    if getattr(rbp, "elective_labs", False) and s.kind == "TH" and s.elective:
+        rooms += rbp.labs                      # a small elective group may have its lecture in a lab
+    extra = getattr(rbp, "lab_extra", 0) if s.kind == "LAB" else 0
+    return [r for r in rooms if r.cap + extra >= s.size and (not r.restrict or s.restrict == r.restrict)
             and ok(s.prog, r.code)]
 
 
@@ -58,6 +78,9 @@ def rooms_by_pool(b):
     own = getattr(b, "prog_rooms", {}) or {}
     out.own = {p: set(v) for p, v in own.items()}
     out.owned = {c for v in own.values() for c in v}
+    out.labs = list(b.labs)
+    out.elective_labs = bool(getattr(b.cfg, "elective_theory_in_labs", False))
+    out.lab_extra = int(getattr(b.cfg, "lab_extra_seats", 0) or 0)
     return out
 
 
@@ -149,7 +172,7 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
                             f"{'classroom' if s.pool == 'CR' else s.pool + ' lab'}")
             continue
         starts = lab_starts(cfg) if s.kind == "LAB" else list(range(NT - s.dur + 1))
-        bad = unavail.get(s.faculty, set())
+        bad = unavail.get(s.faculty, set()) | (set() if "unavailable" in relax else getattr(b, "meeting", set()))
         for d in range(ND):
             if d in exclude_days and not (s.sid in locked and locked[s.sid][0] == d):
                 continue
@@ -221,10 +244,21 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
                     terms = [v for k in range(w2) for v in occ[u, d, t + k]]
                     if len(terms) > cfg.max_consec_hours_class:
                         m.Add(sum(terms) <= cfg.max_consec_hours_class)
-            if lunch and "lunch" not in relax:
-                terms = [v for t in lunch for v in occ[u, d, t]]
-                if len(terms) >= len(lunch):
-                    m.Add(sum(terms) <= len(lunch) - 1)
+
+    # break: every division (all its lab batches together) has at least one common free hour in the window
+    if lunch and "lunch" not in relax:
+        divs = defaultdict(list)
+        for u in all_units:
+            divs[(u[0], u[1])].append(u)
+        for us in divs.values():
+            for d in range(ND):
+                ys = []
+                for t in lunch:
+                    terms = list({id(v): v for u in us for v in occ[u, d, t]}.values())
+                    if terms:
+                        ys.append(terms[0] if len(terms) == 1 else exact_or(terms))
+                if len(ys) == len(lunch):
+                    m.Add(sum(ys) <= len(lunch) - 1)
 
     chunk_s = defaultdict(list)
     for s in S:
@@ -260,6 +294,13 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
                     terms = [v for k in range(w1) for v in th[t + k]]
                     if len(terms) > cfg.max_consec_theory_faculty:
                         m.Add(sum(terms) <= cfg.max_consec_theory_faculty)
+            # a faculty member is in college at most faculty_max_day_span hours (first class start to last class end)
+            span = cfg.faculty_max_day_span
+            if real and span and "faculty_cap" not in relax and span < NT:
+                for t1 in range(NT):
+                    for t2 in range(t1 + span, NT):
+                        if allt[t1] and allt[t2]:
+                            m.Add(sum(allt[t1]) + sum(allt[t2]) <= 1)
             day_terms = [v for t in range(NT) for v in allt[t]]
             if real and cfg.faculty_max_hours_per_day and "faculty_cap" not in relax \
                     and len(day_terms) > cfg.faculty_max_hours_per_day:
@@ -318,11 +359,13 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
         pool_sessions = defaultdict(list)
         for s in S:
             pool_sessions[s.pool].append(s)
-        for pool, ss in pool_sessions.items():
+        room_of = {r.code: r for r in b.rooms + b.labs}
+        # elective lectures that may also use labs share the labs with lab sessions: count them together
+        groups = {"*": S} if rbp.elective_labs else pool_sessions
+        for pool, ss in groups.items():
             sets = defaultdict(list)
             for s in ss:
                 sets[frozenset(r.code for r in elig[s.sid])].append(s)
-            room_of = {r.code: r for r in rbp[pool]}
             for S_set in sets:
                 members = [s for E, lst in sets.items() if E <= S_set for s in lst]
                 for d in range(ND):
@@ -340,7 +383,7 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
             for pool, ss in pool_sessions.items():
                 rooms_p = rbp[pool]
                 for L in sorted({s.size for s in ss}):
-                    big = [s for s in ss if s.size >= L]
+                    big = [s for s in ss if s.size >= L and all(r.pool == pool for r in elig[s.sid])]
                     progs = defaultdict(list)
                     for s in big:
                         progs[s.prog if s.prog in rbp.own else None].append(s)
@@ -349,7 +392,8 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
                     for d in range(ND):
                         for t in range(NT):
                             def free(r):
-                                return r.cap >= L and (r.kind == "CR" or "lab_grid" in relax or (d, t) in r.avail)
+                                return r.cap + (rbp.lab_extra if pool != "CR" else 0) >= L and \
+                                    (r.kind == "CR" or "lab_grid" in relax or (d, t) in r.avail)
                             shared = sum(1 for r in rooms_p if r.code not in rbp.owned and free(r))
                             load = [v for s in progs.get(None, []) for v in cov(s.sid, d, t)]
                             over = []
@@ -367,9 +411,17 @@ def solve(b, time_limit=None, locked=None, progress=None, log=False, prev=None, 
 
     # ------------------------------------------------------------------ objective (soft preferences)
     if optimise:
+        prefer = b.faculty_prefer() if hasattr(b, "faculty_prefer") else {}
         for (sid, d, h), v in x.items():
             s = S[sid]
             w = (cfg.saturday_penalty * s.dur if d == SAT else 0) + (cfg.late_penalty if h + s.dur > NT - 1 else 0)
+            w += _DAY_END_COST * past_day_end(s, h, cfg)
+            ls = _LAB_START.get((s.prog, s.sem))
+            if ls is not None and s.kind == "LAB" and h != ls - cfg.start_hour:
+                w += _LAB_START_COST
+            pref = prefer.get(s.faculty)
+            if pref and cfg.preferred_hours_penalty:   # hours taught outside the faculty member's preferred hours
+                w += cfg.preferred_hours_penalty * sum(1 for k in range(s.dur) if (d, h + k) not in pref)
             if w:
                 obj.append(w * v)
         divs = defaultdict(list)

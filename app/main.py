@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
+from .api import mobile
 from .api.routes import api
 from .db import session as dbs
 from .services import auth, backup, runs
@@ -21,6 +22,7 @@ async def lifespan(app):
     dbs.init()
     with dbs.session_scope() as db:
         auth.ensure_admin(db)
+        auth.ensure_demo_users(db)
     runs.recover_stale()
     backup.start_scheduler()
     yield
@@ -33,6 +35,7 @@ def create_app():
                               "timetable for the whole college. Interactive docs at /docs.")
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
     app.include_router(api)
+    app.include_router(mobile.m)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     admin = STATIC / "admin"
     if (admin / "assets").exists():
