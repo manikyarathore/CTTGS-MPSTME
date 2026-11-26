@@ -656,3 +656,67 @@ async def import_accounts(file: UploadFile = File(...), db: Session = Depends(ge
 def list_accounts(db: Session = Depends(get_db), p=Depends(admin_only)):
     return [{"login": u.username, "role": u.role, "name": u.display_name, "class": u.division, "batch": u.batch,
              "electives": u.electives or [], "faculty_name": u.faculty_name} for u in db.scalars(select(User))]
+
+
+# ------------------------------------------------------------------ RAIDEN without a server (GitHub Pages)
+def static_bundle(db, tt, run):
+    """everything the app needs to work from one JSON file: the published week, rooms, teachers' availability,
+    one-day changes from yesterday on, and recent announcements. Holds no passwords or accounts."""
+    b, cfg = tt.b, tt.cfg
+    floors = _floors(tt)
+    cohort_divs = {}
+    for co in b.cohorts.values():
+        cohort_divs[(co.prog, co.sem)] = [f"{co.cid}|{d}" for d in range(co.n_div)]
+    sessions = []
+    for s in b.sessions:
+        if s.sid not in tt.place:
+            continue
+        d, h = tt.place[s.sid]
+        divs = defaultdict(set)
+        for u in s.units:
+            divs[f"{u[0]}|{u[1]}"].add(u[2] + 1)
+        el_divs = sorted({x for k in s.keys for x in cohort_divs.get(tuple(k[:2]), [])}) if s.elective else []
+        busy = defaultdict(set)                              # who the session keeps busy (for free-hour checks)
+        for u in _session_units(tt, s):
+            busy[f"{u[0]}|{u[1]}"].add(u[2] + 1)
+        sessions.append({"key": s.skey, "course": s.course, "type": s.kind, "elective": s.elective,
+                         "faculty": "TBA" if s.tba else s.faculty, "tba": s.tba, "room": tt.room_of.get(s.sid),
+                         "day": d, "start": cfg.start_hour + h, "dur": s.dur, "group": s.group_label,
+                         "class": f"{s.prog} Sem {s.sem}", "size": s.size,
+                         "divs": {k: sorted(v) for k, v in divs.items()}, "el_divs": el_divs,
+                         "busy": {k: sorted(v) for k, v in busy.items()}})
+    unav = b.faculty_unavailable()
+    hods = store.hod_flags(db)
+    names = sorted({s.faculty for s in b.sessions if not s.tba} | set(b.maxload))
+    faculty = [{"name": f, "designation": b.desig.get(f, ""), "hod": store.is_hod(hods, f, b.desig.get(f, "")),
+                "unavailable": sorted([dd, cfg.start_hour + hh] for dd, hh in unav.get(f, ()))} for f in names]
+    today = Date.today()
+    changes = []
+    for c in _changes(db, today - timedelta(days=1), today + timedelta(days=120)):
+        s = next((x for x in b.sessions if x.skey == c.skey), None) if c.skey else None
+        changes.append({"id": c.id, "date": c.date, "kind": c.kind, "key": c.skey, "division": c.division, "batch": c.batch,
+                        "course": c.course or (s.course if s else None), "type": c.kind_of_class, "faculty": c.faculty,
+                        "hour": c.hour, "dur": c.dur, "room": c.room, "note": c.note, "at": iso(c.created_at)})
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    anns = [_ann_out(a) for a in db.scalars(select(Announcement).where(Announcement.created_at >= since)
+                                             .order_by(Announcement.id.desc()))]
+    return {"format": 1, "generated_at": datetime.now(timezone.utc).isoformat(), "run_id": run.id,
+            "published_at": iso(run.published_at), "days": list(cfg.days), "start_hour": cfg.start_hour,
+            "end_hour": cfg.end_hour, "divisions": tt.divisions(),
+            "rooms": [{"code": r.code, "capacity": r.cap, "floor": r.floor, "lab": r in b.labs} for r in b.rooms + b.labs],
+            "faculty": faculty, "sessions": sessions, "changes": changes, "announcements": anns}
+
+
+def published_bundle(db):
+    from ..db.models import Run
+    run = db.scalar(select(Run).where(Run.published_at.is_not(None), Run.status == "done").order_by(Run.published_at.desc()))
+    if not run:
+        bad("publish a timetable first", 404)
+    return static_bundle(db, runs.timetable_for(db, run), run)
+
+
+@m.get("/export")
+def export_bundle(db: Session = Depends(get_db), p=Depends(admin_only)):
+    """raiden.json for GitHub Pages (the published timetable + changes + announcements)"""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(published_bundle(db), headers={"Content-Disposition": 'attachment; filename="raiden.json"'})

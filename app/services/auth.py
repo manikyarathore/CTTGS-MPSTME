@@ -53,9 +53,9 @@ def ensure_admin(db: Session):
 
 
 DEMO_USERS = [   # login, password, role, name, faculty_name, class, batch, electives
-    ("dean@nmims.edu", "Raiden@Dean1", "dean", "Dean (demo)", None, None, None, None),
-    ("poulami.das@nmims.edu", "Raiden@Teach1", "faculty", "Dr. Poulami Das", "Dr. Poulami Das", None, None, None),
-    ("70572300001", "Raiden@Stud1", "student", "Demo Student", None, "CSBS S6 Div A", 1,
+    ("dean@nmims.edu", "dean123", "dean", "Dean (demo)", None, None, None, None),
+    ("poulami.das@nmims.edu", "teacher123", "faculty", "Dr. Poulami Das", "Dr. Poulami Das", None, None, None),
+    ("70572300001", "student123", "student", "Demo Student", None, "CSBS S6 Div A", 1,
      ["Cognitive Science & Analytics", "Quantum Computation & Quantum Information"]),
 ]
 

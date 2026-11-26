@@ -131,6 +131,18 @@ export default function Timetables() {
                 <button key={k} onClick={() => { setExpOpen(false); download(`/api/export?run_id=${runId}&kind=${k}`, authOn).catch((e) => toast("bad", e.message)); }}
                   className="block w-full px-4 py-2 text-left text-sm hover:bg-paper">{l}</button>
               ))}
+              {admin && (
+                <button onClick={async () => {
+                  setExpOpen(false);
+                  try {
+                    const data = await api("/api/m/export");
+                    const el = document.createElement("a");
+                    el.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+                    el.download = "raiden.json"; el.click();
+                    toast("ok", "raiden.json saved. Put it in the docs folder of your raiden repo and push — phones update in a few minutes.");
+                  } catch (e: any) { toast("bad", e.message); }
+                }} className="block w-full border-t border-grid px-4 py-2 text-left text-sm hover:bg-paper">RAIDEN app data (raiden.json)</button>
+              )}
             </div>
           )}
         </div>

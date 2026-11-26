@@ -106,10 +106,15 @@ electives), a teacher's classes, and every one-day change the moment the admin m
   **published** run. In the app, set the server address once on the sign-in screen, e.g. `http://192.168.1.20:8000`.
 * Accounts: Users → **Import for the RAIDEN app** (Excel/CSV, template in `sample_data/raiden/Raiden_accounts_template.xlsx`:
   role, login, password, name, class, batch, electives, faculty_name), or one by one with Users → Add user.
-* A fresh install creates three demo accounts to try it: dean `dean@nmims.edu` / `Raiden@Dean1`, teacher
-  `poulami.das@nmims.edu` / `Raiden@Teach1`, student `70572300001` / `Raiden@Stud1` (CSBS S6 Div A, batch 1).
+* A fresh install creates three demo accounts to try it: dean `dean@nmims.edu` / `dean123`, teacher
+  `poulami.das@nmims.edu` / `teacher123`, student `70572300001` / `student123` (CSBS S6 Div A, batch 1).
   Delete them on the Users page once real accounts are in; `TT_DEMO_USERS=off` skips them.
 * One-day changes never touch the generated timetable: they live next to it and apply to their date only.
+* **No server needed (free, forever):** the app can read the published timetable from GitHub Pages instead.
+  After publishing (and after any extra class / cancellation / announcement) run
+  `python tools/export_raiden.py ~/raiden/docs --push` (the `docs/` folder of your public `raiden` repo, Pages on: main, /docs),
+  or Timetables → Export → **RAIDEN app data** and push the file yourself. Phones pick it up within minutes.
+  In this mode there's no sign-in: people pick their class / name once. The file holds the timetable only, no accounts.
 
 ## Publishing, email, backups
 * **Publish** a run (Timetables → Publish): faculty and students only ever see the published timetable. Everyone with

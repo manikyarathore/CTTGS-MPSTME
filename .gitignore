@@ -1,6 +1,7 @@
-node_modules/
-dist/
+__pycache__/
+*.pyc
 build/
-.env
-*.log
-.DS_Store
+dist/
+.pytest_cache/
+admin/node_modules/
+admin/tsconfig.tsbuildinfo

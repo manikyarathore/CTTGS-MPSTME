@@ -1,0 +1,6 @@
+build
+dist
+tests
+sample_data
+**/__pycache__
+admin/node_modules

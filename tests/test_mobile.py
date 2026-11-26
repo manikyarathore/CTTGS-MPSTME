@@ -131,7 +131,20 @@ def test_demo_accounts(monkeypatch):
     auth.ensure_demo_users(db)
     users = {u.username: u for u in db.scalars(select(User))}
     assert set(users) == {"dean@nmims.edu", "poulami.das@nmims.edu", "70572300001"}
-    assert auth.verify_password("Raiden@Stud1", users["70572300001"].password_hash)
+    assert auth.verify_password("student123", users["70572300001"].password_hash)
     assert users["70572300001"].batch == 1 and users["poulami.das@nmims.edu"].faculty_name == "Dr. Poulami Das"
     auth.ensure_demo_users(db)                                                               # only once
     assert len(list(db.scalars(select(User)))) == 3
+
+
+def test_static_bundle_for_github_pages(admin):
+    r = admin.get("/api/m/export")
+    assert r.status_code == 200 and "raiden.json" in r.headers["content-disposition"]
+    b = r.json()
+    assert b["format"] == 1 and b["sessions"] and b["divisions"] and b["rooms"] and b["faculty"]
+    s6 = [s for s in b["sessions"] if s["class"] == "CSBS Sem 6"]
+    assert any(s["el_divs"] == ["CSBS S6|0"] for s in s6 if s["elective"])
+    assert all(s["busy"] for s in b["sessions"])
+    assert "password" not in r.text and "pass1234" not in r.text                               # no accounts in a public file
+    st = login(admin, "70572300099")
+    assert st.get("/api/m/export").status_code == 403
